@@ -1582,9 +1582,8 @@ void GuiApplication::InitializeUi() {
     LOG_WARN("Could not install the fullscreen shortcut for window keyboard input");
   }
 #endif
-  const auto last_presented = config_center_->GetLastPresentedRelease();
-  ui_->main->set_release_welcome_pending(
-      last_presented.empty() || IsNewerVersion(last_presented, CROSSDESK_VERSION));
+  // custom: never show the upstream "What's new" / sponsors dialog at startup.
+  ui_->main->set_release_welcome_pending(false);
 #if defined(__APPLE__)
   ui_->video_scheduler.Start([this](double queued_ms) {
     for (auto& [_, view] : ui_->streams)

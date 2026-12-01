@@ -153,7 +153,10 @@ struct UserSettingsState {
   char self_hosted_id_[17] = "";
   char self_hosted_user_id_[17] = "";
   char connection_login_identity_[17] = "";
-  int language_button_value_ = 0;
+  // custom: English (1) instead of Chinese (0). Upstream returns from
+  // SettingsManager::Load before reading the language on first run, so this
+  // default is what a fresh install shows.
+  int language_button_value_ = 1;
   int video_encode_format_button_value_ = 0;
   char signal_server_ip_[256] = "159.89.116.144";  // custom: self-hosted server
   char signal_server_port_[6] = "9099";
