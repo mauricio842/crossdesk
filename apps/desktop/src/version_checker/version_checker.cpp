@@ -106,7 +106,18 @@ void ConfigureLinuxCaCerts(httplib::Client* cli) {
 
 }  // namespace
 
+// custom: this build points to a self-hosted server. Do not query the
+// upstream version feed, which would offer the official build (default server
+// api.crossdesk.cn) as an "update". Set to 0 to restore upstream behaviour.
+#ifndef CROSSDESK_DISABLE_UPDATE_CHECK
+#define CROSSDESK_DISABLE_UPDATE_CHECK 1
+#endif
+
 std::optional<VersionInfo> CheckUpdate() {
+#if CROSSDESK_DISABLE_UPDATE_CHECK
+  LOG_INFO("Update check disabled in this custom build");
+  return std::nullopt;
+#else
   httplib::Client cli("https://version.crossdesk.cn");
 
   cli.set_connection_timeout(5);
@@ -177,6 +188,7 @@ std::optional<VersionInfo> CheckUpdate() {
     LogHttpError(res);
     return std::nullopt;
   }
+#endif  // CROSSDESK_DISABLE_UPDATE_CHECK
 }
 
 }  // namespace crossdesk
