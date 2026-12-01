@@ -147,6 +147,18 @@ installApp:
         MessageBox MB_ICONEXCLAMATION|MB_OK "CrossDesk will retry auto-start migration when you next open it."
     ${EndIf}
 
+    ; custom: enable unattended access (boot-time service) on interactive
+    ; installs. Updates keep the user's current choice. Failure is not fatal:
+    ; it can be enabled later in Settings -> Unattended access.
+    ${If} $UpdateMode = 0
+        ClearErrors
+        nsExec::ExecToLog '"$INSTDIR\CrossDesk.exe" --unattended-enable'
+        Pop $0
+        ${If} $0 != 0
+            DetailPrint "Unattended access could not be enabled automatically (exit $0). Enable it in Settings."
+        ${EndIf}
+    ${EndIf}
+
     ; Write uninstall information
     WriteUninstaller "$INSTDIR\uninstall.exe"
 
