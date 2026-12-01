@@ -106,6 +106,14 @@ private:
   void SaveGalleryWindowState();
   void SyncAnnouncements();
   void SyncConnectionDialog();
+  // custom: attended access requests.
+  void SyncAccessRequests();
+  void RequestAccess();
+  void RespondAccessRequest(bool accept);
+  std::string AccessText(const char* key) const;
+  std::optional<IncomingAccessRequest> active_access_request_;
+  std::map<std::string, std::chrono::steady_clock::time_point> access_waiting_;
+  std::map<std::string, std::string> access_notice_;
   void SyncPlatformDialogs();
   void SyncStreamWindows();
   void InitializeStreamWindow(StreamView& view);

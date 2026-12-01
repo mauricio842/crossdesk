@@ -2432,6 +2432,9 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
     props->rejoin_ = true;
     need_to_rejoin_ = true;
   });
+  // custom: attended access requests.
+  main->on_connection_request_access([this] { RequestAccess(); });
+  main->on_access_request_respond([this](bool accept) { RespondAccessRequest(accept); });
   main->on_open_permissions([this, main] {
 #ifdef __APPLE__
     mac_permission_dialog_dismissed_ = false;
@@ -3161,6 +3164,7 @@ void GuiApplication::Tick() {
   SyncMainWindow();
   SyncGallery();
   SyncConnectionDialog();
+  SyncAccessRequests();  // custom
   SyncPlatformDialogs();
   // A background or obstructed launch must not consume the first presentation.
   if (ui_->main->get_release_welcome_pending() &&
@@ -4086,11 +4090,25 @@ void GuiApplication::SyncConnectionDialog() {
     text += "\n" + std::string(retry_text);
   }
 
+  // custom: attended access request state for this connection.
+  const bool access_waiting = access_waiting_.count(props->remote_id_) > 0;
+  if (password_required && !auth.validating) {
+    if (access_waiting) {
+      text = AccessText("waiting");
+    } else if (const auto notice = access_notice_.find(props->remote_id_);
+               notice != access_notice_.end()) {
+      text = AccessText(notice->second.c_str()) + "\n" + text;
+    }
+  }
+
   dialog->set_connection_dialog_open(true);
   dialog->set_connection_status_text(UiText(text));
   dialog->set_connection_pending(pending);
   dialog->set_connection_password_required(password_required);
   dialog->set_connection_validating(auth.validating);
+  dialog->set_access_request_available(password_required && !auth.validating &&
+                                       !access_waiting && !props->lan_session_);
+  dialog->set_access_request_label(UiText(AccessText("request")));
   if (password_required && !auth.validating &&
       !ui_->connection_password_initialized) {
     dialog->set_connection_password(props->remote_password_);
@@ -7883,6 +7901,159 @@ void GuiApplication::Cleanup() {
   updater_.reset();
 #endif
   SDL_Quit();
+}
+
+// ---- custom: attended access requests --------------------------------------
+
+std::string GuiApplication::AccessText(const char* key) const {
+  struct Entry {
+    const char* key;
+    const char* en;
+    const char* es;
+    const char* zh;
+  };
+  static constexpr Entry kTexts[] = {
+      {"request", "Request access", "Solicitar acceso", "请求访问"},
+      {"waiting", "Waiting for the remote user to accept…",
+       "Esperando a que el usuario remoto acepte…", "等待对方接受…"},
+      {"rejected", "The remote user rejected the request.",
+       "El usuario remoto rechazó la solicitud.", "对方拒绝了请求。"},
+      {"timeout", "The remote user did not respond.",
+       "El usuario remoto no respondió.", "对方未响应。"},
+      {"busy", "Please wait a moment before asking again.",
+       "Espera un momento antes de volver a solicitarlo.", "请稍后再请求。"},
+      {"unavailable", "The remote device is not available.",
+       "El equipo remoto no está disponible.", "远程设备不可用。"},
+      {"failed", "Could not send the request.", "No se pudo enviar la solicitud.",
+       "无法发送请求。"},
+      {"title", "Remote access request", "Solicitud de acceso remoto",
+       "远程访问请求"},
+      {"accept", "Accept", "Aceptar", "接受"},
+      {"reject", "Reject", "Rechazar", "拒绝"},
+      {"body", "{name} wants to connect to this computer.\nIt will be rejected "
+               "automatically in {seconds} s.",
+       "{name} quiere conectarse a este equipo.\nSe rechazará automáticamente "
+       "en {seconds} s.",
+       "{name} 请求连接此电脑。\n{seconds} 秒后自动拒绝。"},
+  };
+  for (const auto& entry : kTexts) {
+    if (std::strcmp(entry.key, key) != 0) continue;
+    if (localization_language_index_ == 0) return entry.zh;
+    if (localization_language_index_ == 8) return entry.es;
+    return entry.en;
+  }
+  return key;
+}
+
+void GuiApplication::RequestAccess() {
+  const auto props = FindRemoteSession(ui_->connection_dialog_remote_id);
+  if (!props || !props->peer_ || props->lan_session_) return;
+  const auto& remote = props->remote_id_;
+  const auto message =
+      nlohmann::json{{"type", "access_request"}, {"transmission_id", remote}}.dump();
+  access_notice_.erase(remote);
+  if (PeerSendSignalMessage(props->peer_, message.data(), message.size()) != 0) {
+    access_notice_[remote] = "failed";
+    return;
+  }
+  // Slightly longer than the server's 30 s request lifetime.
+  access_waiting_[remote] =
+      std::chrono::steady_clock::now() + std::chrono::seconds(35);
+}
+
+void GuiApplication::RespondAccessRequest(bool accept) {
+  if (!active_access_request_) return;
+  const auto message = nlohmann::json{{"type", "access_response"},
+                                      {"request_id", active_access_request_->request_id},
+                                      {"accept", accept}}
+                           .dump();
+  if (!peer_ || PeerSendSignalMessage(peer_, message.data(), message.size()) != 0)
+    LOG_WARN("Could not send the access response");
+  LOG_INFO("Access request from [{}] {}", active_access_request_->controller_id,
+           accept ? "accepted" : "rejected");
+  active_access_request_.reset();
+}
+
+void GuiApplication::SyncAccessRequests() {
+  if (!ui_) return;
+  const auto now = std::chrono::steady_clock::now();
+
+  // Controller side: results of our own requests.
+  std::map<std::string, AccessResult> results;
+  std::optional<IncomingAccessRequest> next;
+  {
+    std::lock_guard lock(access_mutex_);
+    results.swap(access_results_);
+    if (!active_access_request_) {
+      while (!incoming_access_requests_.empty() &&
+             incoming_access_requests_.front().deadline <= now)
+        incoming_access_requests_.pop_front();
+      if (!incoming_access_requests_.empty()) {
+        next = incoming_access_requests_.front();
+        incoming_access_requests_.pop_front();
+      }
+    }
+  }
+  for (const auto& [remote, result] : results) {
+    access_waiting_.erase(remote);
+    if (result.status == "pending") {
+      access_waiting_[remote] = now + std::chrono::seconds(35);
+    } else if (result.status == "accepted" && result.code.size() == 6) {
+      access_notice_.erase(remote);
+      const auto props = FindRemoteSession(remote);
+      // Join with the one-time code exactly like a typed password.
+      if (props && props->connection_auth_.Begin(result.code)) {
+        std::memset(props->remote_password_, 0, sizeof(props->remote_password_));
+        std::memcpy(props->remote_password_, result.code.data(), result.code.size());
+        props->remember_password_ = false;
+        props->rejoin_ = true;
+        need_to_rejoin_ = true;
+      }
+    } else if (!result.status.empty()) {
+      access_notice_[remote] = result.status;
+    }
+  }
+  for (auto it = access_waiting_.begin(); it != access_waiting_.end();) {
+    if (it->second <= now) {
+      access_notice_[it->first] = "timeout";
+      it = access_waiting_.erase(it);
+    } else {
+      ++it;
+    }
+  }
+
+  // Host side: show one request at a time, reject it when it expires.
+  if (next) {
+    active_access_request_ = next;
+    ShowMainWindow();
+  }
+  if (active_access_request_ && active_access_request_->deadline <= now)
+    RespondAccessRequest(false);
+  const bool open = active_access_request_.has_value();
+  std::string body;
+  if (open) {
+    const auto& request = *active_access_request_;
+    std::string name = request.controller_name.empty()
+                           ? request.controller_id
+                           : request.controller_name + " (" + request.controller_id + ")";
+    const auto seconds = std::max<int64_t>(
+        0, std::chrono::duration_cast<std::chrono::seconds>(request.deadline - now).count());
+    body = AccessText("body");
+    for (const auto& [token, value] :
+         {std::pair<std::string, std::string>{"{name}", name},
+          std::pair<std::string, std::string>{"{seconds}", std::to_string(seconds)}}) {
+      const auto pos = body.find(token);
+      if (pos != std::string::npos) body.replace(pos, token.size(), value);
+    }
+  }
+  for (const auto& window : {ui_->main, ui_->wall}) {
+    window->set_access_request_open(open);
+    if (!open) continue;
+    window->set_access_request_title(UiText(AccessText("title")));
+    window->set_access_request_text(UiText(body));
+    window->set_access_request_accept_label(UiText(AccessText("accept")));
+    window->set_access_request_reject_label(UiText(AccessText("reject")));
+  }
 }
 
 }  // namespace crossdesk

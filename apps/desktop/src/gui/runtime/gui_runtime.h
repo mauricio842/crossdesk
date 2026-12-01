@@ -239,6 +239,19 @@ class GuiRuntime : protected gui_detail::GuiState {
   // Set before initializing callbacks; immutable for the process lifetime.
   bool unattended_host_ = false;
   bool managed_host_frontend_ = false;
+  // custom: attended access requests (access_request_runtime.cpp). Filled
+  // from signaling callbacks; consumed by the UI tick.
+  struct IncomingAccessRequest {
+    std::string request_id, controller_id, controller_name;
+    std::chrono::steady_clock::time_point deadline;
+  };
+  struct AccessResult {
+    std::string status, code;
+  };
+  std::mutex access_mutex_;
+  std::deque<IncomingAccessRequest> incoming_access_requests_;
+  std::map<std::string, AccessResult> access_results_;  // by remote ID
+  void QueueAccessMessage(const nlohmann::json& message);
   std::string BuildHostInformation(bool advertise_trust = false,
       const std::vector<DisplayResolutionPreference>& preferences = {});
   void AnnounceHostCapabilities(const std::string& id);

@@ -152,6 +152,19 @@ void PeerEventHandler::OnSignalMessage(const char* message, size_t size,
        type == "announcements" || type == "announcements_changed"))
     runtime->local_host_->Send({{"op", "signal"}, {"message", s}});
 #endif
+  // custom: attended access requests. The headless unattended host has no
+  // UI: it forwards requests to the signed-in user's GUI (if any).
+  if (type == "access_request" || type == "access_response") {
+#ifdef _WIN32
+    if (runtime->unattended_host_) {
+      if (type == "access_request" && runtime->local_host_)
+        runtime->local_host_->Send({{"op", "signal"}, {"message", s}});
+      return;
+    }
+#endif
+    runtime->QueueAccessMessage(j);
+    return;
+  }
   if (type == "join_delivery") {
     const auto props = runtime->FindRemoteSession(j.value("transmission_id", ""));
     if (props && !props->closing_) props->connection_auth_.Delivery(j.value("status", "") == "received");
