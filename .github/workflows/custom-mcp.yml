@@ -1,6 +1,6 @@
 name: Custom MCP package
 
-# custom: Windows x64 MCP package of this fork (server 159.89.116.144, English
+# custom: Windows x64 MCP package of this fork (server api.techbench.net, English
 # panel). Mirrors the Windows job of build-cli.yml. Started by hand only.
 
 on:

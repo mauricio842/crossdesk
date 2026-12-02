@@ -158,7 +158,7 @@ struct UserSettingsState {
   // default is what a fresh install shows.
   int language_button_value_ = 1;
   int video_encode_format_button_value_ = 0;
-  char signal_server_ip_[256] = "159.89.116.144";  // custom: self-hosted server
+  char signal_server_ip_[256] = "api.techbench.net";  // custom: self-hosted server
   char signal_server_port_[6] = "9099";
   bool enable_self_hosted_ = false;
   int language_button_value_last_ = 0;

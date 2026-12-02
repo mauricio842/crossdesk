@@ -1,7 +1,7 @@
 name: Custom Windows installer
 
-# Builds the Windows x64 installer of this fork (default server 159.89.116.144,
-# bundled server root certificate, upstream update check disabled).
+# Builds the Windows x64 installer of this fork (default server api.techbench.net,
+# upstream update check disabled).
 # Mirrors the build-windows-x64 job in build.yml, without signing or the
 # portable variant. Run it manually from the Actions tab.
 

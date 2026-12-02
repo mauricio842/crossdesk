@@ -54,7 +54,7 @@ private:
   uint64_t generation_ = 0, received_ = 0, dropped_ = 0, invalid_ = 0;
 };
 struct SessionOptions {
-  std::string host = "159.89.116.144", log_directory;  // custom: self-hosted server
+  std::string host = "api.techbench.net", log_directory;  // custom: self-hosted server
   int port = 9099, display = 0, fps = 8;
   int preview_width = 1920, preview_height = 1080;
   int quality = 2, max_bitrate_bps = 6000000;

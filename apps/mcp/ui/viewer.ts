@@ -53,7 +53,7 @@ root.innerHTML = `
           <div id="saved-unlock-field" hidden><label for="saved-unlock-password">Lock screen password</label><input id="saved-unlock-password" type="password" autocomplete="off" maxlength="256"></div>
         </details>
         <details id="advanced"><summary>Advanced settings</summary>
-          <label for="server">Server</label><input id="server" value="159.89.116.144" autocomplete="off">
+          <label for="server">Server</label><input id="server" value="api.techbench.net" autocomplete="off">
           <div class="row"><div><label for="port">Port</label><input id="port" type="number" min="1" max="65535" value="9099"></div><div><label for="display">Display index</label><input id="display" type="number" min="0" max="63" value="0"></div></div>
         </details>
       </fieldset>

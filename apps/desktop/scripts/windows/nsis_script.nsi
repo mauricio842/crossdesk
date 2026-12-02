@@ -11,10 +11,8 @@
 !define UNINSTALL_REG_KEY "CrossDesk"
 !define PRODUCT_SERVICE_NAME "CrossDeskService"
 
-; custom: root CA of the self-hosted signaling server (159.89.116.144).
-; Installed into the machine "Root" store so the client trusts the server's
-; self-signed TLS certificate. SHA-1 thumbprint is used to remove it on uninstall.
-!define SERVER_ROOT_CERT "server_root.crt"
+; custom: thumbprint of the root CA installed by versions up to v5. The server now
+; has a public certificate; the old CA is only removed on uninstall.
 !define SERVER_ROOT_CERT_SHA1 "f7b68a0ba2b35b91651133a4f122620ccaa99451"
 
 ; Installer icon path
@@ -123,16 +121,6 @@ installApp:
     ; copies apps\desktop\resources\windows\usbmmidd_v2 into the release
     ; output directory after building crossdesk; its License.txt ships with it.
     File /r "..\..\..\..\build\windows\x64\release\usbmmidd_v2"
-
-    ; custom: trust the self-hosted server's root certificate.
-    File "${SERVER_ROOT_CERT}"
-    nsExec::ExecToLog '"$SYSDIR\certutil.exe" -f -addstore Root "$INSTDIR\${SERVER_ROOT_CERT}"'
-    Pop $0
-    ${If} $0 != 0
-        DetailPrint "Could not install the server root certificate (certutil exit $0)."
-        IfSilent +2
-        MessageBox MB_ICONEXCLAMATION|MB_OK "Could not trust the server certificate. Run as administrator: certutil -addstore Root $\"$INSTDIR\${SERVER_ROOT_CERT}$\""
-    ${EndIf}
 
     Call RegisterInstalledService
 
