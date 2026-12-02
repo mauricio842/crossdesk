@@ -1,0 +1,105 @@
+name: Custom macOS installer
+
+# Builds the macOS installers of this fork (default server api.techbench.net,
+# upstream update check disabled). Mirrors the build-macos job in build.yml,
+# without Developer ID signing or notarization: the app is only ad-hoc signed,
+# so macOS asks the user to allow it. Run it manually from the Actions tab.
+
+on:
+  workflow_dispatch:
+    inputs:
+      desktop_version:
+        description: "Version, e.g. 1.7.8. Leave blank to use the source version."
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  XMAKE_MIN_VERSION: "3.1.1"
+
+jobs:
+  build-macos:
+    name: Build custom macOS (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 180
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "14.0"
+      EXPECTED_MACOS_SDK: "26.5"
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            binary_arch: x86_64
+            runner: macos-26-intel
+          - arch: arm64
+            binary_arch: arm64
+            runner: macos-26
+    steps:
+      - name: Select Xcode 26.6
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.6.app/Contents/Developer
+          xcodebuild -version
+
+      - name: Cache xmake dependencies
+        uses: actions/cache@v5
+        with:
+          path: ~/.xmake/packages
+          key: "${{ runner.os }}-xmake-deps-custom-${{ matrix.arch }}-${{ github.run_id }}"
+          restore-keys: |
+            ${{ runner.os }}-xmake-deps-custom-${{ matrix.arch }}-
+
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Initialize submodules
+        run: git submodule update --init --recursive
+
+      - name: Resolve version
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.desktop_version }}
+        run: |
+          BASE="${INPUT_VERSION:-$(python3 scripts/version.py show desktop --field version)}"
+          BASE="${BASE#v}"
+          if [[ ! "$BASE" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]]; then
+            echo "::error::desktop_version must be numeric, e.g. 1.7.8"
+            exit 1
+          fi
+          echo "VERSION_NUM=v${BASE}-$(date -u +%Y%m%d)" >> "$GITHUB_ENV"
+
+      - name: Ensure minimum Xmake version
+        uses: ./.github/actions/ensure-xmake
+        with:
+          minimum-version: ${{ env.XMAKE_MIN_VERSION }}
+
+      - name: Update xmake repositories
+        run: xmake repo -u
+
+      - name: Build CrossDesk
+        run: |
+          xmake f --target_minver=${MACOSX_DEPLOYMENT_TARGET} --CROSSDESK_VERSION=${VERSION_NUM} --USE_CUDA=false -vyD
+          xmake b -vy crossdesk
+
+      - name: Package
+        run: bash ./apps/desktop/scripts/macos/pkg_${{ matrix.arch }}.sh "${VERSION_NUM}"
+
+      - name: Verify packaged app
+        shell: bash
+        run: |
+          PACKAGE_FILE="${GITHUB_WORKSPACE}/crossdesk-macos-${{ matrix.arch }}-${VERSION_NUM}.pkg"
+          VERIFY_DIR="$(mktemp -d "${RUNNER_TEMP}/crossdesk-macos-pkg.XXXXXX")"
+          pkgutil --expand-full "${PACKAGE_FILE}" "${VERIFY_DIR}/expanded"
+          APP_PATH="$(find "${VERIFY_DIR}/expanded" -type d -name 'CrossDesk.app' -print -quit)"
+          test -n "${APP_PATH}"
+          bash ./apps/desktop/scripts/macos/verify_app.sh "${APP_PATH}" "${{ matrix.binary_arch }}" "${EXPECTED_MACOS_SDK}"
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v6
+        with:
+          name: crossdesk-custom-macos-${{ matrix.arch }}-${{ env.VERSION_NUM }}
+          path: crossdesk-macos-${{ matrix.arch }}-${{ env.VERSION_NUM }}.pkg
+          if-no-files-found: error
+          retention-days: 30
