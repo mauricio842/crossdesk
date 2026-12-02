@@ -113,9 +113,9 @@ cat > "${CONTENTS_DIR}/Info.plist" <<EOF
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSAppleEventsUsageDescription</key>
-    <string>应用需要发送 Apple 事件</string>
+    <string>CrossDesk needs to send Apple events.</string>
     <key>NSScreenCaptureUsageDescription</key>
-    <string>应用需要录屏权限以捕获屏幕内容</string>
+    <string>CrossDesk needs screen recording permission to share your screen.</string>
 </dict>
 </plist>
 EOF
@@ -160,11 +160,11 @@ cat > build_pkg_resources/welcome.html <<EOF
     </style>
 </head>
 <body>
-    <h1>欢迎安装 ${INSTALLER_TITLE}</h1>
-    <p>CrossDesk 需要 macOS ${MACOS_MIN_VERSION} 或更高版本，将安装到“应用程序”文件夹。</p>
-    <p>首次启动时，CrossDesk 会引导你在系统设置中授予必要权限，包括辅助功能、录屏与系统录音等。</p>
-    <p>正式签名版本正常升级时会保留已有权限。从未签名或 ad-hoc 旧版升级后，请退出旧版并启动新版。新版会迁移当前用户的录屏与辅助功能授权，并引导你重新授权。遇到异常可在“设置 → 系统权限”中重试或稍后处理。</p>
-    <p>安装完成后，请从“应用程序”文件夹启动 CrossDesk。</p>
+    <h1>Welcome to ${INSTALLER_TITLE}</h1>
+    <p>CrossDesk requires macOS ${MACOS_MIN_VERSION} or later and will be installed in the Applications folder.</p>
+    <p>On first launch, CrossDesk will guide you through granting the required permissions in System Settings, including Accessibility and Screen &amp; System Audio Recording.</p>
+    <p>After an update, quit the old version and open the new one. macOS may ask you to grant the permissions again.</p>
+    <p>When the installation finishes, open CrossDesk from the Applications folder.</p>
 </body>
 </html>
 EOF

@@ -60,25 +60,25 @@ bool DirectConnection::Start(MiniRtcPeerPtr* peer, const std::string& endpoint,
       if (reason == "RemoteClosed") status = MiniRtcConnectionClosed;
       std::string detail = reason;
       if (reason == "LocalNameFailed" || reason == "LocalNameTimeout") {
-        detail = reason == "LocalNameTimeout" ? "域名解析超时" : "无法解析域名";
-        detail += "\n请检查同一局域网、本地名称解析和本地网络权限";
+        detail = reason == "LocalNameTimeout" ? "Name lookup timed out" : "Could not resolve the name";
+        detail += "\nCheck the local network, name resolution and local network permission";
       } else if (reason == "DnsFailed")
-        detail = "无法解析域名";
+        detail = "Could not resolve the name";
       else if (reason == "DnsTimeout")
-        detail = "域名解析超时";
+        detail = "Name lookup timed out";
       else if (reason == "DnsNoUsableAddress")
-        detail = "域名没有可用于直连的地址";
+        detail = "The name has no address usable for a direct connection";
       else if (reason == "DirectPortUnreachable")
         detail =
-            "无法连接目标端口\n" +
+            "Could not reach the target port\n" +
             lan::FormatEndpoint(session->target.address, session->target.port);
       else if (reason == "InvalidCertificate" || reason == "FingerprintMissing")
-        detail = "直连证书无效";
+        detail = "Invalid direct connection certificate";
       else if (reason == "IncompatibleProtocol")
-        detail = "直连协议不兼容";
+        detail = "Incompatible direct connection protocol";
       else if (reason == "IceConnectionTimeout" ||
                reason == "UnsupportedNetworkPath")
-        detail = "请检查直连 UDP 路径";
+        detail = "Check the direct UDP path";
       else if (!session->observed_host_key.empty())
         detail = "HostKeyChanged:" + session->observed_host_key;
       else

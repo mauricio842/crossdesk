@@ -405,7 +405,8 @@ int main(int argc, char* argv[]) {
     config.SetUnicode(true);
     config.LoadFile((paths.GetCachePath() / "config.ini").string().c_str());
     const auto language = config.GetLongValue(
-        "Settings", "language", crossdesk::ConfigCenter::kSystemLanguageSetting);
+        "Settings", "language",
+        static_cast<long>(crossdesk::ConfigCenter::LANGUAGE::ENGLISH));  // custom: English by default
     console.SetLanguage(static_cast<int>(crossdesk::ConfigCenter::LanguageFromSetting(language)));
     std::cout << console.Text("console_cli_help");
     return 0;
@@ -511,7 +512,7 @@ int main(int argc, char* argv[]) {
       argc, argv, [&] { return RunApplication(argc, argv, login_launch); }, [&] {
         crossdesk::PathManager paths("CrossDesk");
         if (console.Enable(paths.GetLogPath(), paths.GetCachePath() / "config.ini")) return true;
-        std::cerr << "无法初始化日志或控制台，启动失败。\n";
+        std::cerr << "Failed to start: could not initialize the log or console.\n";
         return false;
       });
   if (console.active()) {
