@@ -114,6 +114,13 @@ private:
   std::optional<IncomingAccessRequest> active_access_request_;
   std::map<std::string, std::chrono::steady_clock::time_point> access_waiting_;
   std::map<std::string, std::string> access_notice_;
+  // Requests not yet acknowledged by the server: next attempt and deadline.
+  struct AccessAttempt {
+    std::chrono::steady_clock::time_point next, deadline;
+  };
+  std::map<std::string, AccessAttempt> access_attempts_;
+  // Sessions that already asked automatically (one time each).
+  std::map<std::string, const void*> access_auto_sent_;
   void SyncPlatformDialogs();
   void SyncStreamWindows();
   void InitializeStreamWindow(StreamView& view);

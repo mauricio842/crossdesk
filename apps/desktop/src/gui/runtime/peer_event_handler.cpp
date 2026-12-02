@@ -154,10 +154,10 @@ void PeerEventHandler::OnSignalMessage(const char* message, size_t size,
 #endif
   // custom: attended access requests. The headless unattended host has no
   // UI: it forwards requests to the signed-in user's GUI (if any).
-  if (type == "access_request" || type == "access_response") {
+  if (type == "access_request" || type == "access_response" || type == "access_cancel") {
 #ifdef _WIN32
     if (runtime->unattended_host_) {
-      if (type == "access_request" && runtime->local_host_)
+      if (type != "access_response" && runtime->local_host_)
         runtime->local_host_->Send({{"op", "signal"}, {"message", s}});
       return;
     }

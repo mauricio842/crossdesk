@@ -3136,7 +3136,8 @@ export component MainWindow inherits Window {
         WorkbenchCard {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
-            width: 340px;
+            // custom: three buttons need a wider card.
+            width: !root.lan-open && root.access-request-available ? 448px : 340px;
             height: (root.prompt-password-required && !root.prompt-validating ? 236px : 168px)
                 + max(0px, connection-prompt-text.preferred-height - 46px);
             connection-prompt-text := Text {
@@ -3191,6 +3192,7 @@ export component MainWindow inherits Window {
                 }
                 // custom: ask the remote user instead of typing a password.
                 if !root.lan-open && root.access-request-available: WorkbenchButton {
+                    width: 140px;
                     text: root.access-request-label;
                     clicked => { root.connection-request-access(); }
                 }

@@ -4040,6 +4040,11 @@ void GuiApplication::SyncConnectionDialog() {
       window->set_connection_dialog_open(false);
     }
     ui_->connection_password_initialized = false;
+    // custom: the next connection starts with a clean request state.
+    access_auto_sent_.clear();
+    access_attempts_.clear();
+    access_waiting_.clear();
+    access_notice_.clear();
     return;
   }
 
@@ -4090,6 +4095,14 @@ void GuiApplication::SyncConnectionDialog() {
     text += "\n" + std::string(retry_text);
   }
 
+  // custom: ask the remote user right away when no password is saved. The
+  // password can still be typed while waiting.
+  if (password_required && !auth.validating && !auth.incorrect_password &&
+      !props->lan_session_ && props->peer_ && !props->remote_password_[0] &&
+      access_auto_sent_[props->remote_id_] != props.get()) {
+    access_auto_sent_[props->remote_id_] = props.get();
+    RequestAccess();
+  }
   // custom: attended access request state for this connection.
   const bool access_waiting = access_waiting_.count(props->remote_id_) > 0;
   if (password_required && !auth.validating) {
@@ -7914,8 +7927,9 @@ std::string GuiApplication::AccessText(const char* key) const {
   };
   static constexpr Entry kTexts[] = {
       {"request", "Request access", "Solicitar acceso", "请求访问"},
-      {"waiting", "Waiting for the remote user to accept…",
-       "Esperando a que el usuario remoto acepte…", "等待对方接受…"},
+      {"waiting", "Waiting for the remote user to accept…\nOr enter the password:",
+       "Esperando a que el usuario remoto acepte…\nO escribe la contraseña:",
+       "等待对方接受…\n或输入密码："},
       {"rejected", "The remote user rejected the request.",
        "El usuario remoto rechazó la solicitud.", "对方拒绝了请求。"},
       {"timeout", "The remote user did not respond.",
@@ -7949,16 +7963,12 @@ void GuiApplication::RequestAccess() {
   const auto props = FindRemoteSession(ui_->connection_dialog_remote_id);
   if (!props || !props->peer_ || props->lan_session_) return;
   const auto& remote = props->remote_id_;
-  const auto message =
-      nlohmann::json{{"type", "access_request"}, {"transmission_id", remote}}.dump();
+  const auto now = std::chrono::steady_clock::now();
   access_notice_.erase(remote);
-  if (PeerSendSignalMessage(props->peer_, message.data(), message.size()) != 0) {
-    access_notice_[remote] = "failed";
-    return;
-  }
-  // Slightly longer than the server's 30 s request lifetime.
-  access_waiting_[remote] =
-      std::chrono::steady_clock::now() + std::chrono::seconds(35);
+  // The prompt opens before this session finishes signing in to the server,
+  // so SyncAccessRequests repeats the message until it is acknowledged.
+  access_attempts_[remote] = {now, now + std::chrono::seconds(10)};
+  access_waiting_[remote] = now + std::chrono::seconds(45);
 }
 
 void GuiApplication::RespondAccessRequest(bool accept) {
@@ -7984,6 +7994,10 @@ void GuiApplication::SyncAccessRequests() {
   {
     std::lock_guard lock(access_mutex_);
     results.swap(access_results_);
+    for (const auto& id : cancelled_access_requests_)
+      if (active_access_request_ && active_access_request_->request_id == id)
+        active_access_request_.reset();
+    cancelled_access_requests_.clear();
     if (!active_access_request_) {
       while (!incoming_access_requests_.empty() &&
              incoming_access_requests_.front().deadline <= now)
@@ -7996,6 +8010,7 @@ void GuiApplication::SyncAccessRequests() {
   }
   for (const auto& [remote, result] : results) {
     access_waiting_.erase(remote);
+    access_attempts_.erase(remote);
     if (result.status == "pending") {
       access_waiting_[remote] = now + std::chrono::seconds(35);
     } else if (result.status == "accepted" && result.code.size() == 6) {
@@ -8012,6 +8027,28 @@ void GuiApplication::SyncAccessRequests() {
     } else if (!result.status.empty()) {
       access_notice_[remote] = result.status;
     }
+  }
+  for (auto it = access_attempts_.begin(); it != access_attempts_.end();) {
+    const auto props = FindRemoteSession(it->first);
+    if (!props || !props->peer_ || props->closing_) {
+      access_waiting_.erase(it->first);
+      it = access_attempts_.erase(it);
+      continue;
+    }
+    if (it->second.deadline <= now) {
+      access_waiting_.erase(it->first);
+      access_notice_[it->first] = "failed";
+      it = access_attempts_.erase(it);
+      continue;
+    }
+    if (it->second.next <= now) {
+      it->second.next = now + std::chrono::seconds(1);
+      const auto message = nlohmann::json{{"type", "access_request"},
+                                          {"transmission_id", it->first}}.dump();
+      // A send before sign-in completes may fail; the next attempt follows.
+      PeerSendSignalMessage(props->peer_, message.data(), message.size());
+    }
+    ++it;
   }
   for (auto it = access_waiting_.begin(); it != access_waiting_.end();) {
     if (it->second <= now) {

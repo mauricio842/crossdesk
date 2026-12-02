@@ -22,6 +22,12 @@ void GuiRuntime::QueueAccessMessage(const nlohmann::json& message) {
            std::chrono::steady_clock::now() + std::chrono::seconds(timeout)});
       LOG_INFO("Incoming access request from [{}]",
                incoming_access_requests_.back().controller_id);
+    } else if (type == "access_cancel") {
+      const auto id = message.value("request_id", std::string());
+      std::erase_if(incoming_access_requests_,
+                    [&](const auto& item) { return item.request_id == id; });
+      if (!id.empty() && cancelled_access_requests_.size() < 32)
+        cancelled_access_requests_.push_back(id);
     } else if (type == "access_response") {
       const auto remote = message.value("transmission_id", std::string());
       if (remote.empty() || remote.size() > 64) return;

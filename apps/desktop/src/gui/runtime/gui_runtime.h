@@ -250,6 +250,7 @@ class GuiRuntime : protected gui_detail::GuiState {
   };
   std::mutex access_mutex_;
   std::deque<IncomingAccessRequest> incoming_access_requests_;
+  std::deque<std::string> cancelled_access_requests_;
   std::map<std::string, AccessResult> access_results_;  // by remote ID
   void QueueAccessMessage(const nlohmann::json& message);
   std::string BuildHostInformation(bool advertise_trust = false,
