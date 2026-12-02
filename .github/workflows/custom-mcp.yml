@@ -59,6 +59,13 @@ jobs:
           }
       - name: Prepare pinned dependency
         run: sh apps/cli/scripts/prepare-deps.sh
+      - name: Apply minirtc security patch
+        shell: bash
+        run: |
+          cd deps/submodules/minirtc
+          git apply --ignore-whitespace --verbose ../../patches/minirtc-security.patch
+          grep -q "never fall back to plaintext" src/transport/ice_transport.cpp
+          grep -q "check the server name on every platform" src/ws/ws_client.cpp
       # Use the runner's native shell for Xmake. Git Bash sets MSYSTEM on
       # Windows, which makes host tools such as jom resolve for msys.
       - name: Read native dependency configuration

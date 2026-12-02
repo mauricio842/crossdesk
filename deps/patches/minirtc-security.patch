@@ -1,0 +1,37 @@
+diff --git a/src/transport/ice_transport.cpp b/src/transport/ice_transport.cpp
+index 204f765..ac6e3c9 100644
+--- a/src/transport/ice_transport.cpp
++++ b/src/transport/ice_transport.cpp
+@@ -1443,6 +1443,11 @@ bool IceTransport::NegotiateSrtp(const std::string& remote_sdp,
+     if (direct_error_) direct_error_(MiniRtcDirectRequiredCryptoUnsupported);
+     return false;
+   }
++  // custom: never fall back to plaintext video, audio or control data.
++  if (!enable_srtp || !audio_data_srtp) {
++    LOG_ERROR("Connection refused: the remote device does not offer encryption");
++    return false;
++  }
+   if (remote_capabilities_got_) {
+     if (enable_srtp != enable_srtp_ ||
+         audio_data_srtp != audio_data_srtp_enabled_) {
+diff --git a/src/ws/ws_client.cpp b/src/ws/ws_client.cpp
+index 228e80c..5787280 100644
+--- a/src/ws/ws_client.cpp
++++ b/src/ws/ws_client.cpp
+@@ -822,7 +822,7 @@ bool WsClient::OnTlsVerify(bool preverified,
+     return true;
+   }
+ 
+-#if defined(__ANDROID__)
++  // custom: check the server name on every platform, not only on Android.
+   // A valid CA chain alone does not authenticate the configured endpoint.
+   // Verify DNS names and IP SANs using the same host used by WebSocket SNI.
+   if (preverified &&
+@@ -831,7 +831,6 @@ bool WsClient::OnTlsVerify(bool preverified,
+     X509_STORE_CTX_set_error(ctx.native_handle(), X509_V_ERR_HOSTNAME_MISMATCH);
+     preverified = false;
+   }
+-#endif
+   if (!preverified) {
+ #if defined(__ANDROID__)
+     LogTlsVerificationError(ctx.native_handle());
