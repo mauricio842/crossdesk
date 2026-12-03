@@ -405,6 +405,9 @@ bool ControllerSession::SelectDisplay(int index, bool preserve_input) {
     callback_display_ = index;
     callback_generation_ = ++generation_;
     frames_.Reset(generation_);
+    // custom: a recent request for the old display must not delay the first
+    // keyframe of the new one.
+    video_key_requested_ = {};
   }
   RemoteAction a{};
   a.type = display_id;

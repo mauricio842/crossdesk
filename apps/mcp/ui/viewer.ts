@@ -502,7 +502,14 @@ async function switchDisplay(index: number) {
     resetMetrics();
     // Reopen the video at once instead of waiting for the next poll.
     await closePreview();
-    renderStatus(await invoke("status"));
+    // The new display is not ready until its first frame arrives. Waiting for
+    // the regular one second poll would add up to a second to every switch.
+    const deadline = Date.now() + 3000;
+    for (;;) {
+      renderStatus(await invoke("status"));
+      if (status.state !== "waiting_frame" || document.hidden || Date.now() >= deadline) break;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
     if (status.state === "ready") await startPreview();
   } catch (error) { showError(error); }
   finally { displayBusy = false; renderStatus(status); }
