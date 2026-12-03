@@ -8,6 +8,7 @@
 #include <preview_subscription.h>
 #include <stdexcept>
 #include <stream_names.h>
+#include <utility>
 
 namespace crossdesk {
 using nlohmann::json;
@@ -136,6 +137,7 @@ void ControllerSession::Connect(SessionOptions options, std::string device,
   capability_request_ = 0;
   clipboard_ready_ = false;
   clipboard_assembler_ = {};
+  early_host_info_.clear();
   displays_.clear();
   host_platform_ = HostPlatform::Unknown;
   preview_supported_ = resolution_ = high_frame_rate_ = fps15_ = bandwidth_ = text_supported_ =
@@ -245,6 +247,8 @@ void ControllerSession::Tick() {
         mute.a = false;
         Send(kControlStream, mute.to_json());
         capability_request_ = RequestRemote("capabilities");
+        if (!early_host_info_.empty())
+          ApplyHostInformation(std::exchange(early_host_info_, {}));
       } else if (e.code == MiniRtcConnectionIncorrectPassword)
         Fail("incorrect_password");
       else if (e.code == MiniRtcConnectionNoSuchTransmissionId)
@@ -275,6 +279,12 @@ void ControllerSession::Tick() {
         if (!text.empty()) found->second = {{"ok", true},
             {"result", {{"text", text.substr(clip::kHeaderBytes)}}}};
       }
+    } else if (e.kind == 2 && state_ == "connecting") {
+      // custom: the host can finish first, so its display list may arrive
+      // before our Connected status. Keep it; nothing else is accepted yet.
+      const auto j = ParseBoundedJson(e.data);
+      if (j.is_object() && j.value("type", json{}) == static_cast<int>(host_infomation))
+        early_host_info_ = std::move(e.data);
     } else if (e.kind == 2 && Connected()) {
       auto j = ParseBoundedJson(e.data);
       if (!j.is_object())
@@ -314,30 +324,33 @@ void ControllerSession::Tick() {
         }
         continue;
       }
-      RemoteAction a{};
-      if (!a.from_json(e.data))
-        continue;
-      if (a.type == host_infomation) {
-        host_platform_ = a.i.platform;
-        displays_.clear();
-        for (size_t i = 0; i < std::min(a.i.display_num, size_t(64)); ++i)
-          displays_.push_back({SafeText(a.i.display_list[i]), a.i.left[i],
-                               a.i.top[i], a.i.right[i], a.i.bottom[i]});
-        preview_supported_ = a.i.supports_deskhub_preview;
-        resolution_ = a.i.supports_deskhub_resolution;
-        fps15_ = a.i.supports_deskhub_fps15;
-        high_frame_rate_ = a.i.supports_high_frame_rate;
-        bandwidth_ = a.i.supports_deskhub_bandwidth;
-        text_supported_ = a.i.supports_text_input;
-        if (!SelectDisplay(options_.display))
-          Fail("display_not_available");
-        else
-          Preview();
-      }
-      FreeRemoteAction(a);
+      ApplyHostInformation(e.data);
     }
   }
   if (files_) files_->Tick();
+}
+void ControllerSession::ApplyHostInformation(const std::string &data) {
+  RemoteAction a{};
+  if (!a.from_json(data))
+    return;
+  if (a.type == host_infomation) {
+    host_platform_ = a.i.platform;
+    displays_.clear();
+    for (size_t i = 0; i < std::min(a.i.display_num, size_t(64)); ++i)
+      displays_.push_back({SafeText(a.i.display_list[i]), a.i.left[i],
+                           a.i.top[i], a.i.right[i], a.i.bottom[i]});
+    preview_supported_ = a.i.supports_deskhub_preview;
+    resolution_ = a.i.supports_deskhub_resolution;
+    fps15_ = a.i.supports_deskhub_fps15;
+    high_frame_rate_ = a.i.supports_high_frame_rate;
+    bandwidth_ = a.i.supports_deskhub_bandwidth;
+    text_supported_ = a.i.supports_text_input;
+    if (!SelectDisplay(options_.display))
+      Fail("display_not_available");
+    else
+      Preview();
+  }
+  FreeRemoteAction(a);
 }
 bool ControllerSession::Send(const char *stream, const std::string &payload) {
   return peer_ && Connected() && !payload.empty() &&

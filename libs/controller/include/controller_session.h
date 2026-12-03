@@ -130,6 +130,7 @@ private:
   static void Network(const char *, size_t, MiniRtcTraversalMode,
                       const MiniRtcNetTrafficStats *, const char *, size_t,
                       void *);
+  void ApplyHostInformation(const std::string &data);
   SessionOptions options_;
   MiniRtcPeerPtr *peer_ = nullptr;
   std::string state_ = "idle", error_, device_, password_, client_id_;
@@ -150,6 +151,7 @@ private:
   bool preview_accepted_ = false;
   HostPlatform host_platform_ = HostPlatform::Unknown;
   std::vector<HostDisplay> displays_;
+  std::string early_host_info_;
   std::set<int> keys_, buttons_;
   std::set<int> action_keys_, action_buttons_;
   float pointer_x_ = .5f, pointer_y_ = .5f;
