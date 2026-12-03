@@ -928,6 +928,18 @@ export class Sessions {
     if (s.unlock && this.unlockPending(s.unlock)) throw new Failure("UNLOCK_PENDING");
     return s.native.request("display", { index });
   }
+  // custom: display change requested by the person watching the panel.
+  async viewerDisplay(v: View, index: number) {
+    if (!v.session) throw new Failure("NOT_READY");
+    const s = this.session(v.session);
+    if (s.displayBatch) throw new Failure("BUSY");
+    this.checkUnlock(s);
+    if (s.unlock && this.unlockPending(s.unlock)) throw new Failure("UNLOCK_PENDING");
+    return s.native.request("display", {
+      index,
+      ...(s.status.human_view === v.id ? { owner: v.id } : {}),
+    });
+  }
   async disconnect(id: string) {
     id = this.replacements.get(id) ?? id;
     const s = this.session(id);

@@ -14,6 +14,8 @@ export const uiSchemas = {
   }),
   input: viewerInput,
   audio: z.strictObject({ enabled: z.boolean() }),
+  // custom: display picker in the panel.
+  display: z.strictObject({ display_index: z.int().min(0).max(63) }),
   recovery: z.strictObject({ enabled: z.boolean(), max_attempts: z.int().min(1).max(5).default(3) }),
   unlock: z.strictObject({
     request_id: id,
@@ -56,6 +58,8 @@ export async function uiAction(
     case "audio":
       if (!view.session) throw new Failure("NOT_READY");
       return sessions.audio({ session_id: view.session, ...p }, false, signal);
+    case "display":
+      return sessions.viewerDisplay(view, p.display_index);
     case "input":
       return sessions.viewerInput(view, p, signal);
     case "control":

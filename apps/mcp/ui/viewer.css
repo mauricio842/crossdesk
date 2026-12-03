@@ -138,6 +138,9 @@ button.soft:not(:disabled):hover, button.soft[aria-pressed="true"]:not(:disabled
 #video-state[data-state="stale"] { color: #a46b1b; }
 .viewer-controls { display: flex; align-items: center; gap: 6px; flex: none; }
 .viewer-controls button { min-height: 32px; flex-shrink: 0; }
+.display-picker { display: flex; flex-wrap: wrap; gap: 4px; }
+.display-picker[hidden] { display: none; }
+.display-picker button { padding: 6px 8px; }
 #more-toggle[aria-expanded="true"] { background: var(--hover); color: var(--accent); }
 .session-menu { position: fixed; z-index: 40; width: 264px; max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px); overflow: auto; padding: 6px; background: var(--surface); border: 1px solid var(--edge); border-radius: 8px; box-shadow: 0 8px 32px #1c294026; }
 .session-menu > button, .menu-audio > button { width: 100%; min-height: 36px; justify-content: flex-start; gap: 10px; }

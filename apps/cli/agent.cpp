@@ -1149,8 +1149,10 @@ private:
             Number(j, "quality", 0, 2, status.value("preview_quality", 2)),
             Number(j, "max_bitrate_bps", 128000, 100000000, status.value("preview_bitrate_bps", 6000000)));
       } else if (method == "display") {
-        Fields(j, {"id", "method", "index", "preserve_input"});
-        if (human_control_) throw std::invalid_argument("HUMAN_CONTROL_ACTIVE");
+        Fields(j, {"id", "method", "index", "preserve_input", "owner"});
+        // custom: the person in manual control can switch displays from the panel.
+        if (human_control_ && (!j.contains("owner") || String(j, "owner") != human_owner_))
+          throw std::invalid_argument("HUMAN_CONTROL_ACTIVE");
         const int index = Number(j, "index", 0, 63, -1);
         if (!session_.Connected() || index < 0 ||
             size_t(index) >= session_.Status()["displays"].size())

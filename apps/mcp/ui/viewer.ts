@@ -72,6 +72,7 @@ root.innerHTML = `
       <div class="viewer-toolbar">
         <div class="viewer-title"><h2 id="device-name">Remote screen</h2><span id="agent-state" role="status">Waiting for authorization</span></div>
         <div class="viewer-controls">
+          <div id="display-picker" class="display-picker" role="group" aria-label="Remote displays" hidden></div>
           <button id="return-agent" class="soft" hidden>${icon("arrow")}<span>Return to Agent</span></button>
           <button id="pause" title="Pause Agent control" hidden disabled>${icon("pause")}<span id="pause-label">Pause Agent</span></button>
           <button id="more-toggle" class="quiet icon-button" aria-label="Session options" title="Session options" aria-expanded="false" aria-controls="session-menu" aria-haspopup="dialog">${icon("more")}</button>
@@ -120,6 +121,7 @@ let context: Data | undefined;
 let status: Data = {};
 let savedDevices: Data[] = [];
 let controlBusy = false;
+let displayBusy = false, displayKey = "";
 let unlockBusy = false;
 let unlockRequestId: string | undefined;
 let unlockSessionId: string | undefined;
@@ -142,6 +144,8 @@ const humanInput = new HumanInput(element("screen"), element<HTMLTextAreaElement
   (args) => invoke("input", args), showError);
 function ownsInput() { return status.control_owner === "human" && status.human_view === context?.view_id; }
 const messages: Record<string, string> = {
+  BUSY: "The Agent is using the displays right now. Try again in a moment.",
+  DISPLAY_UNAVAILABLE: "That display is no longer available.",
   AUDIO_INVALID: "The remote audio format is invalid.",
   AUDIO_UNAVAILABLE: "No remote sound yet. Check the remote audio permission.",
   HUMAN_CONTROL_ACTIVE: "A person is controlling the remote device. Return control to the Agent first.",
@@ -456,6 +460,53 @@ element("unlock-cancel").onclick = async () => {
     renderUnlock(status);
   }
 };
+// custom: one button per remote display; hidden when there is only one.
+function renderDisplays(s: Data, connected: boolean) {
+  const picker = element("display-picker");
+  const displays: Data[] = connected && Array.isArray(s.displays) ? s.displays : [];
+  picker.hidden = displays.length < 2;
+  const key = picker.hidden ? "" : JSON.stringify([s.session_id, displays]);
+  if (key !== displayKey) {
+    displayKey = key;
+    picker.replaceChildren(...(key ? displays : []).map((display) => {
+      const button = document.createElement("button");
+      const number = Number(display.index) + 1;
+      const size = `${display.right - display.left} × ${display.bottom - display.top}`;
+      button.type = "button";
+      button.dataset.index = String(display.index);
+      button.innerHTML = icon("monitor");
+      button.append(String(number));
+      button.title = `Display ${number} (${size})`;
+      button.setAttribute("aria-label", `Show display ${number}`);
+      button.onclick = () => void switchDisplay(Number(display.index));
+      return button;
+    }));
+  }
+  // Another panel's manual control must not lose its screen.
+  const blocked = s.state !== "ready" || displayBusy || controlBusy ||
+    (s.control_owner === "human" && !ownsInput());
+  for (const button of picker.querySelectorAll<HTMLButtonElement>("button")) {
+    const selected = Number(button.dataset.index) === (s.display ?? 0);
+    button.classList.toggle("soft", selected);
+    button.setAttribute("aria-pressed", String(selected));
+    button.disabled = blocked && !selected;
+  }
+}
+async function switchDisplay(index: number) {
+  if (displayBusy || controlBusy || index === (status.display ?? 0)) return;
+  displayBusy = true;
+  renderStatus(status);
+  try {
+    await invoke("display", { display_index: index });
+    element("error").hidden = true;
+    resetMetrics();
+    // Reopen the video at once instead of waiting for the next poll.
+    await closePreview();
+    renderStatus(await invoke("status"));
+    if (status.state === "ready") await startPreview();
+  } catch (error) { showError(error); }
+  finally { displayBusy = false; renderStatus(status); }
+}
 function renderStatus(s: Data) {
   const connected = s.state === "ready" || s.state === "waiting_frame";
   const hasSession = connected || s.state === "reconnecting";
@@ -480,6 +531,7 @@ function renderStatus(s: Data) {
   element("return-agent").hidden = !connected || !ownsInput();
   element<HTMLButtonElement>("return-agent").disabled = element<HTMLButtonElement>("take-over").disabled;
   renderUnlock(s);
+  renderDisplays(s, connected);
   const connecting = busy || s.state === "waiting_frame" || s.state === "reconnecting";
   root.dataset.session = String(hasSession);
   root.dataset.connected = String(connected);
@@ -766,7 +818,7 @@ element("video-browser").onclick = async () => {
   } catch (error) { showError(error); }
 };
 async function poll() {
-  if (polling || !invoke || !started || document.hidden || busy || controlBusy) return;
+  if (polling || !invoke || !started || document.hidden || busy || controlBusy || displayBusy) return;
   polling = true;
   try {
     renderStatus(await invoke("status"));
@@ -838,6 +890,7 @@ async function start() {
       recovery: "crossdesk_ui_recovery",
       input: "crossdesk_ui_input",
       audio: "crossdesk_ui_audio",
+      display: "crossdesk_ui_display",
     };
     let connected = false,
       initial: Data | undefined;
