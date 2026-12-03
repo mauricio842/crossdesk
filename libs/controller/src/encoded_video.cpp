@@ -27,6 +27,13 @@ void ControllerSession::SetVideoOutput(bool enabled, bool request_keyframe) {
   }
   video_output_ = enabled;
 }
+// custom: the queue starts with a keyframe of the current display.
+bool ControllerSession::EncodedKeyframeReady() {
+  std::lock_guard lock(mutex_);
+  return !video_wait_key_ && !video_frames_.empty() &&
+         video_frames_.front().key &&
+         video_frames_.front().generation == callback_generation_;
+}
 std::optional<EncodedVideoFrame> ControllerSession::TakeEncodedVideo() {
   std::lock_guard lock(mutex_);
   if (video_frames_.empty())

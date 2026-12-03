@@ -74,6 +74,7 @@ public:
   bool SelectDisplay(int index, bool preserve_input = false);
   void SetVideoOutput(bool enabled, bool request_keyframe = false);
   std::optional<EncodedVideoFrame> TakeEncodedVideo();
+  bool EncodedKeyframeReady();
   void SetPreview(int fps, int width, int height, int quality = -1,
                   int max_bitrate_bps = -1);
   void SetAudio(bool enabled);

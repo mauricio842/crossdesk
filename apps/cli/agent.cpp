@@ -246,6 +246,13 @@ private:
     const bool connected = session_.Connected();
     const bool decoded = decode_path_ == "minirtc";
     if (generation != video_generation_ || connected != video_connected_) {
+      // custom: switching displays closes the viewers for a moment. Keep the
+      // encoded video meanwhile: an idle remote sends its first keyframe at
+      // once, but the next frames only once per second.
+      video_hold_until_ = generation != video_generation_ && connected &&
+              video_connected_ && !decoded &&
+              (video_enabled_ || Clock::now() < video_hold_until_)
+          ? Clock::now() + std::chrono::seconds(3) : Clock::time_point{};
       video_->Bind(generation, decoded, connected);
       video_generation_ = generation;
       video_connected_ = connected;
@@ -257,7 +264,14 @@ private:
       video_cursor_ = cursor;
     }
     const bool enabled = video_->Enabled();
-    const bool key = video_->TakeKeyframeRequest();
+    const bool holding = Clock::now() < video_hold_until_;
+    if (holding && !enabled) return;
+    bool key = video_->TakeKeyframeRequest();
+    if (enabled && holding) {
+      // The returning viewer starts from the keyframe that was kept.
+      video_hold_until_ = {};
+      if (video_enabled_ && session_.EncodedKeyframeReady()) key = false;
+    }
     if (enabled != video_enabled_ || key) {
       session_.SetVideoOutput(enabled && !decoded, key && !decoded);
       video_enabled_ = enabled;
@@ -1264,6 +1278,7 @@ private:
   std::unique_ptr<VideoServer> video_;
   uint64_t video_generation_ = 0, last_video_frame_ = 0;
   bool video_connected_ = false, video_enabled_ = false;
+  Clock::time_point video_hold_until_{};
   bool cursor_visible_ = false;
   float cursor_x_ = 0, cursor_y_ = 0;
   json video_cursor_;
