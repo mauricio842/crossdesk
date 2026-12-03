@@ -113,7 +113,12 @@ jobs:
             VERIFY_DIR="$(mktemp -d)"
             dpkg-deb --extract "$FILE" "$VERIFY_DIR"
             verify-crossdesk-glibc-baseline "$VERIFY_DIR" 2.31
-            grep -q "api.techbench.net" "$VERIFY_DIR/usr/lib/crossdesk/crossdesk-bin"
+            # The compiler may split this short string into 8-byte constants.
+            BIN="$VERIFY_DIR/usr/lib/crossdesk/crossdesk-bin"
+            if ! grep -qaF "api.techbench.net" "$BIN"; then
+              grep -qaF "api.tech" "$BIN"
+              grep -qaF "bench.ne" "$BIN"
+            fi
           done
 
       - name: Upload packages
