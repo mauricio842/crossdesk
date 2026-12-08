@@ -69,6 +69,9 @@ jobs:
             echo "%global __brp_strip_comment_note %{nil}"
             echo "%global __brp_mangle_shebangs %{nil}"
             echo "%global __brp_check_rpaths %{nil}"
+            # The bundled Slint library is private: do not offer it to the system.
+            echo "%global __provides_exclude_from ^/usr/lib/crossdesk/.*$"
+            echo "%global __requires_exclude ^libslint_cpp\.so"
             echo "%description"
             echo "CrossDesk remote desktop client preconfigured for the TechBench server."
             echo "Source code: https://github.com/mauricio842/crossdesk (branch custom)."
@@ -95,9 +98,11 @@ jobs:
           rpm -q crossdesk
           test -x /usr/bin/crossdesk
           desktop-file-validate /usr/share/applications/*rossdesk*.desktop || true
-          missing=$(find /usr/lib/crossdesk -type f -exec sh -c 'file -b "$1" | grep -q ELF && ldd "$1"' _ {} \; 2>/dev/null | grep "not found" || true)
+          missing=$(find /usr/lib/crossdesk -type f -exec sh -c 'file -b "$1" | grep -q ELF && LD_LIBRARY_PATH=/usr/lib/crossdesk ldd "$1"' _ {} \; 2>/dev/null | grep "not found" || true)
           if [[ -n "$missing" ]]; then echo "::error::missing libraries"; echo "$missing"; exit 1; fi
           echo "All libraries resolved"
+          rpm -q --provides crossdesk | grep -q libslint && { echo "::error::exports private library"; exit 1; }
+          grep -q "LD_LIBRARY_PATH" /usr/bin/crossdesk
           dnf -y remove crossdesk
           test ! -e /usr/bin/crossdesk
 
