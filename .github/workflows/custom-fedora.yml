@@ -1,0 +1,109 @@
+name: Custom Fedora package
+
+# custom: converts the x86_64 .deb of a "Custom Linux packages" run into a
+# Fedora .rpm (same files; dependencies generated from the binaries) and
+# test-installs it on the latest Fedora. Started by hand only.
+
+on:
+  workflow_dispatch:
+    inputs:
+      linux_run_id:
+        description: "Run ID of a successful 'Custom Linux packages' run"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  rpm:
+    name: Build and test Fedora x86_64 .rpm
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container:
+      image: registry.fedoraproject.org/fedora:latest
+    steps:
+      - name: Tools
+        run: dnf -y install rpm-build dpkg findutils gh desktop-file-utils
+
+      - name: Download the .deb
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.linux_run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::invalid run id"; exit 1; }
+          gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -p 'crossdesk-custom-linux-amd64-*' -D in
+          find in -type f -name 'crossdesk-linux-amd64-*.deb' | tee debs.txt
+          [[ $(wc -l < debs.txt) -eq 1 ]]
+
+      - name: Build .rpm
+        shell: bash
+        run: |
+          set -euo pipefail
+          deb=$(cat debs.txt)
+          root="$PWD/root"
+          mkdir -p "$root"
+          dpkg-deb -x "$deb" "$root"
+          # The server name is required; the .deb check already accepts it split.
+          bin="$root/usr/lib/crossdesk/crossdesk-bin"
+          grep -qaF "api.techbench.net" "$bin" || { grep -qaF "api.tech" "$bin" && grep -qaF "bench.ne" "$bin"; }
+          name=$(basename "$deb" .deb)          # crossdesk-linux-amd64-v1.7.8-20261203
+          full="${name##*-amd64-v}"             # 1.7.8-20261203
+          version="${full%%-*}"; release="${full#*-}"
+          echo "VERSION_FULL=v$full" >> "$GITHUB_ENV"
+          ( cd "$root" && find . \( -type f -o -type l \) ) | sed 's|^\.||' | sort > payload.txt
+          mkdir -p rpmbuild/SPECS
+          {
+            echo "Name: crossdesk"
+            echo "Version: ${version}"
+            echo "Release: ${release}%{?dist}"
+            echo "Summary: CrossDesk remote desktop (TechBench build)"
+            echo "License: GPL-3.0-only"
+            echo "URL: https://github.com/mauricio842/crossdesk"
+            echo "BuildArch: x86_64"
+            echo "%global debug_package %{nil}"
+            echo "%global __brp_strip %{nil}"
+            echo "%global __brp_strip_comment_note %{nil}"
+            echo "%global __brp_mangle_shebangs %{nil}"
+            echo "%global __brp_check_rpaths %{nil}"
+            echo "%description"
+            echo "CrossDesk remote desktop client preconfigured for the TechBench server."
+            echo "Source code: https://github.com/mauricio842/crossdesk (branch custom)."
+            echo "%install"
+            echo "cp -a $root/. %{buildroot}/"
+            echo "%post"
+            echo "/usr/bin/update-desktop-database -q || :"
+            echo "/usr/bin/gtk-update-icon-cache -q /usr/share/icons/hicolor || :"
+            echo "%files"
+            sed 's|^|"|; s|$|"|' payload.txt
+          } > rpmbuild/SPECS/crossdesk.spec
+          rpmbuild --define "_topdir $PWD/rpmbuild" -bb rpmbuild/SPECS/crossdesk.spec
+          mkdir -p out
+          cp rpmbuild/RPMS/x86_64/*.rpm out/
+          ls -la out
+          echo "--- dependencies"; rpm -qp --requires out/*.rpm
+
+      - name: Test install on Fedora
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat /etc/fedora-release
+          dnf -y install out/crossdesk-*.rpm
+          rpm -q crossdesk
+          test -x /usr/bin/crossdesk
+          desktop-file-validate /usr/share/applications/*rossdesk*.desktop || true
+          missing=$(find /usr/lib/crossdesk -type f -exec sh -c 'file -b "$1" | grep -q ELF && ldd "$1"' _ {} \; 2>/dev/null | grep "not found" || true)
+          if [[ -n "$missing" ]]; then echo "::error::missing libraries"; echo "$missing"; exit 1; fi
+          echo "All libraries resolved"
+          dnf -y remove crossdesk
+          test ! -e /usr/bin/crossdesk
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: crossdesk-fedora-x86_64-${{ env.VERSION_FULL }}
+          path: out/*.rpm
+          if-no-files-found: error
+          retention-days: 30
