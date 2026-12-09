@@ -8137,6 +8137,12 @@ std::string GuiApplication::SupportText(const char* key) const {
        "El mensaje no se envió. Inténtalo de nuevo.", "消息未发送，请重试。"},
       {"rate_limited", "Too many messages. Wait a few minutes.",
        "Demasiados mensajes. Espera unos minutos.", "消息过多，请稍等几分钟。"},
+      {"other_session",
+       "Support chat works only on the computer's own screen, not in a Remote "
+       "Desktop session.",
+       "El chat de soporte solo funciona en la pantalla del propio equipo, no en "
+       "una sesión de Escritorio remoto.",
+       "支持聊天只能在本机屏幕上使用，不能在远程桌面会话中使用。"},
       {"too_long", "The message is too long (2000 characters at most).",
        "El mensaje es demasiado largo (máximo 2000 caracteres).",
        "消息过长（最多 2000 个字符）。"},
@@ -8219,6 +8225,12 @@ void GuiApplication::SendSupportMessage(const std::string& raw_text,
                            .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
   if (!peer_ || PeerSendSignalMessage(peer_, message.data(), message.size()) != 0) {
     support_status_ = SupportText("offline");
+#ifdef _WIN32
+    // A GUI in another Windows session (for example Remote Desktop) cannot
+    // reach the background host, which owns this device's connection.
+    if (managed_host_frontend_ && (!local_host_ || !local_host_->Connected()))
+      support_status_ = SupportText("other_session");
+#endif
     support_model_dirty_ = true;
     return;
   }
@@ -8349,6 +8361,10 @@ void GuiApplication::SyncSupportChat() {
   const bool visible = main->get_support_open();
   if (visible && !support_was_open_ && !support_pending_) {
     support_status_.clear();
+#ifdef _WIN32
+    if (managed_host_frontend_ && service_host_in_other_session_)
+      support_status_ = SupportText("other_session");
+#endif
     support_model_dirty_ = true;
   }
   support_was_open_ = visible;
