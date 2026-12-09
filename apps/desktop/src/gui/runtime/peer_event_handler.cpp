@@ -173,6 +173,8 @@ void PeerEventHandler::OnSignalMessage(const char* message, size_t size,
     if (runtime->unattended_host_) {
       if (runtime->local_host_)
         runtime->local_host_->Send({{"op", "signal"}, {"message", s}});
+      if (runtime->support_channel_)
+        runtime->support_channel_->Send({{"op", "signal"}, {"message", s}});
       return;
     }
 #endif

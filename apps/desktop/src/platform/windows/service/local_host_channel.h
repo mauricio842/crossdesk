@@ -22,9 +22,12 @@ namespace crossdesk {
 // Authenticated, local-only link between the persistent SYSTEM host and the
 // console user's GUI. Losing this link never tears down a remote RTC session.
 // Application messages are consumed on the application's main thread.
+// custom: with `support`, a second link that carries only support chat
+// messages and accepts this installation's GUI from any user session (for
+// example Remote Desktop), one at a time.
 class LocalHostChannel {
  public:
-  explicit LocalHostChannel(bool server);
+  explicit LocalHostChannel(bool server, bool support = false);
   ~LocalHostChannel();
   bool Connected() const { return connected_.load(); }
   bool Send(const nlohmann::json& message);
@@ -39,6 +42,7 @@ class LocalHostChannel {
   bool QueueIncoming(nlohmann::json message, size_t size);
   void SetConnected(bool connected);
   const bool server_;
+  const bool support_;
   DWORD session_ = 0;
   HANDLE stop_ = nullptr;
   std::thread worker_;

@@ -8188,6 +8188,23 @@ void GuiApplication::SaveSupportChatState() {
   }
 }
 
+bool GuiApplication::SupportRelayActive() const {
+#ifdef _WIN32
+  return support_channel_ && support_channel_->Connected() &&
+         (!local_host_ || !local_host_->Connected());
+#else
+  return false;
+#endif
+}
+
+bool GuiApplication::SendSupportSignal(const std::string& message) {
+#ifdef _WIN32
+  if (SupportRelayActive())
+    return support_channel_->Send({{"op", "signal"}, {"message", message}});
+#endif
+  return peer_ && PeerSendSignalMessage(peer_, message.data(), message.size()) == 0;
+}
+
 void GuiApplication::SendSupportMessage(const std::string& raw_text,
                                         const std::string& raw_name) {
   if (!ui_ || support_pending_) return;
@@ -8223,14 +8240,9 @@ void GuiApplication::SendSupportMessage(const std::string& raw_text,
                                       {"name", item.author},
                                       {"client_id", item.client_id}}
                            .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
-  if (!peer_ || PeerSendSignalMessage(peer_, message.data(), message.size()) != 0) {
+  if (!SendSupportSignal(message)) {
     support_status_ = SupportText("offline");
-#ifdef _WIN32
-    // A GUI in another Windows session (for example Remote Desktop) cannot
-    // reach the background host, which owns this device's connection.
-    if (managed_host_frontend_ && (!local_host_ || !local_host_->Connected()))
-      support_status_ = SupportText("other_session");
-#endif
+
     support_model_dirty_ = true;
     return;
   }
@@ -8332,8 +8344,30 @@ void GuiApplication::SyncSupportChat() {
     support_model_dirty_ = true;
   }
 
+#ifdef _WIN32
+  // A GUI in another session (Remote Desktop) reaches the background host
+  // through the support relay. Keep it once created.
+  if (!support_channel_ && managed_host_frontend_ && service_host_in_other_session_)
+    support_channel_ = std::make_shared<LocalHostChannel>(false, true);
+  if (support_channel_) {
+    for (auto& message : support_channel_->Receive()) {
+      try {
+        const auto op = message.value("op", std::string());
+        if (op == "attached") {
+          support_was_connected_ = false;  // ask for the history again
+        } else if (op == "signal" && SupportRelayActive()) {
+          const auto signal = nlohmann::json::parse(
+              message.at("message").get<std::string>(), nullptr, false);
+          if (signal.is_object() && signal.contains("type") && signal["type"].is_string())
+            QueueSupportMessage(signal);
+        }
+      } catch (const std::exception&) {
+      }
+    }
+  }
+#endif
   // Ask for the conversation after every sign-in, until the server answers.
-  const bool connected = signal_connected_.load();
+  const bool connected = signal_connected_.load() || SupportRelayActive();
   if (connected && !support_was_connected_) {
     support_history_received_ = false;
     support_history_attempts_ = 0;
@@ -8346,11 +8380,10 @@ void GuiApplication::SyncSupportChat() {
     support_next_history_ = now;
   }
   if ((connected || open) && !support_history_received_ && support_history_attempts_ < 6 &&
-      now >= support_next_history_ && peer_) {
+      now >= support_next_history_) {
     ++support_history_attempts_;
     support_next_history_ = now + std::chrono::seconds(5);
-    const auto message = nlohmann::json{{"type", "support_history"}}.dump();
-    PeerSendSignalMessage(peer_, message.data(), message.size());
+    SendSupportSignal(nlohmann::json{{"type", "support_history"}}.dump());
   }
 
   // A new reply opens the conversation so the user sees it.
@@ -8361,10 +8394,6 @@ void GuiApplication::SyncSupportChat() {
   const bool visible = main->get_support_open();
   if (visible && !support_was_open_ && !support_pending_) {
     support_status_.clear();
-#ifdef _WIN32
-    if (managed_host_frontend_ && service_host_in_other_session_)
-      support_status_ = SupportText("other_session");
-#endif
     support_model_dirty_ = true;
   }
   support_was_open_ = visible;

@@ -50,6 +50,7 @@ int GuiApplication::RunUnattended(void* stop_event, void* heartbeat) {
   if (!SDL_Init(SDL_INIT_EVENTS)) return 1;
   devices_.Initialize();
   local_host_ = std::make_shared<LocalHostChannel>(true);
+  support_channel_ = std::make_shared<LocalHostChannel>(true, true);  // custom
   ULONGLONG next_heartbeat = 0;
   ULONGLONG next_status_check = 0;
   ULONGLONG next_status_heartbeat = 0;
@@ -61,6 +62,7 @@ int GuiApplication::RunUnattended(void* stop_event, void* heartbeat) {
     HandlePasswordChangeResult();
     HandleCredentialRecovery();
     TickLocalHost();
+    TickSupportChannel();  // custom
     const auto now = GetTickCount64();
     if (!peer_ && now >= next_peer_attempt) {
       next_peer_attempt = now + 3000;

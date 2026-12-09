@@ -130,6 +130,8 @@ private:
   };
   void SyncSupportChat();
   void SendSupportMessage(const std::string& text, const std::string& name);
+  bool SendSupportSignal(const std::string& message);
+  bool SupportRelayActive() const;
   void LoadSupportChatState();
   void SaveSupportChatState();
   std::string SupportText(const char* key) const;

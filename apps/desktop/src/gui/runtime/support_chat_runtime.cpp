@@ -10,4 +10,27 @@ void GuiRuntime::QueueSupportMessage(const nlohmann::json& message) {
   if (support_events_.size() < 64) support_events_.push_back(message);
 }
 
+#ifdef _WIN32
+// Host side: chat requests from a GUI in another session go out on this
+// device's own signaling connection. Replies come back through
+// PeerEventHandler, which copies them to this channel.
+void GuiRuntime::TickSupportChannel() {
+  if (!support_channel_) return;
+  for (auto& message : support_channel_->Receive()) {
+    try {
+      if (message.value("op", std::string()) != "signal" || !peer_) continue;
+      const auto text = message.at("message").get<std::string>();
+      if (text.size() > 16384) continue;
+      const auto request = nlohmann::json::parse(text, nullptr, false);
+      if (!request.is_object() || !request.contains("type")) continue;
+      const auto& type = request["type"];
+      if (type == "support_message" || type == "support_history")
+        MiniRtcSendSignalMessage(peer_, text.data(), text.size());
+    } catch (const std::exception&) {
+      // Malformed local input is ignored.
+    }
+  }
+}
+#endif
+
 }  // namespace crossdesk

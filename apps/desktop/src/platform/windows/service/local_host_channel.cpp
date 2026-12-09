@@ -33,7 +33,8 @@ std::vector<uint8_t> User(HANDLE token) {
 }
 }  // namespace
 
-LocalHostChannel::LocalHostChannel(bool server) : server_(server) {
+LocalHostChannel::LocalHostChannel(bool server, bool support)
+    : server_(server), support_(support) {
   ProcessIdToSessionId(GetCurrentProcessId(), &session_);
   stop_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
   if (stop_ && session_) worker_ = std::thread([this] { Run(); });
@@ -51,7 +52,9 @@ bool LocalHostChannel::Authenticate(HANDLE pipe, std::string& reason) const {
                 : GetNamedPipeServerProcessId(pipe, &pid))) return false;
   DWORD session = 0;
   reason = "pipe peer belongs to another session";
-  if (!ProcessIdToSessionId(pid, &session) || session != session_) return false;
+  if (!ProcessIdToSessionId(pid, &session)) return false;
+  // custom: the support relay serves user sessions other than the host's.
+  if (support_ ? session == 0 : session != session_) return false;
   Handle process{OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid)};
   const auto expected = ImagePath(GetCurrentProcess());
   reason = "pipe peer executable does not match this installation";
@@ -67,6 +70,9 @@ bool LocalHostChannel::Authenticate(HANDLE pipe, std::string& reason) const {
     reason = "pipe server is not SYSTEM";
     return IsWellKnownSid(sid, WinLocalSystemSid);
   }
+  // custom: any interactive user of this computer may use the support chat
+  // through this installation's executable (checked above).
+  if (support_) return true;
   // A different elevated user must not attach to this console user's files,
   // clipboard, or host controls. The pipe DACL also excludes non-admin callers.
   Handle console_token;
@@ -141,14 +147,16 @@ void LocalHostChannel::SetConnected(bool connected) {
 }
 
 void LocalHostChannel::Run() {
-  const auto name = L"\\\\.\\pipe\\CrossDesk.Host." + std::to_wstring(session_);
+  const auto name = support_ ? std::wstring(L"\\\\.\\pipe\\CrossDesk.Support")
+                            : L"\\\\.\\pipe\\CrossDesk.Host." + std::to_wstring(session_);
   std::string last_auth_error;
   while (WaitForSingleObject(stop_, 0) == WAIT_TIMEOUT) {
     Handle pipe;
     if (server_) {
       PSECURITY_DESCRIPTOR descriptor = nullptr;
       if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
-              L"D:P(A;;GA;;;SY)(A;;GA;;;BA)", SDDL_REVISION_1,
+              support_ ? L"D:P(A;;GA;;;SY)(A;;GRGW;;;IU)" : L"D:P(A;;GA;;;SY)(A;;GA;;;BA)",
+              SDDL_REVISION_1,
               &descriptor, nullptr)) return;
       SECURITY_ATTRIBUTES security{sizeof(security), descriptor, FALSE};
       pipe.value = CreateNamedPipeW(name.c_str(), PIPE_ACCESS_DUPLEX |

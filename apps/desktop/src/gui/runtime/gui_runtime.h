@@ -263,6 +263,9 @@ class GuiRuntime : protected gui_detail::GuiState {
   void AnnounceHostCapabilities(const std::string& id);
 #ifdef _WIN32
   std::shared_ptr<LocalHostChannel> local_host_;
+  // custom: support chat relay for GUIs in other sessions (Remote Desktop).
+  std::shared_ptr<LocalHostChannel> support_channel_;
+  void TickSupportChannel();
   std::atomic<bool> local_gui_ready_{false};
   std::mutex local_host_state_mutex_;
   std::map<std::string, nlohmann::json> local_controller_info_;
