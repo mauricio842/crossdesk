@@ -1281,7 +1281,18 @@ struct GuiApplication::SlintUi {
 GuiApplication::GuiApplication(std::unique_ptr<ConfigCenter> config) {
   config_center_ = std::move(config);
 }
-GuiApplication::~GuiApplication() = default;
+GuiApplication::~GuiApplication() {
+#ifdef _WIN32
+  // custom: an open screenshot selection would keep its thread (and this
+  // destructor) waiting for the user.
+  if (support_capture_task_.valid()) {
+    CancelSupportScreenshotSelection();
+    while (support_capture_task_.wait_for(std::chrono::milliseconds(50)) !=
+           std::future_status::ready)
+      CancelSupportScreenshotSelection();  // the window may not exist yet
+  }
+#endif
+}
 
 int GuiApplication::Run(bool login_launch) {
 #ifndef __OHOS__
@@ -8158,7 +8169,12 @@ std::string GuiApplication::SupportText(const char* key) const {
       {"remove", "Remove", "Quitar", "移除"},
       {"attached", "Screenshot attached. It is sent with your message.",
        "Captura adjunta. Se envía con tu mensaje.", "已附加截图，将随消息发送。"},
-      {"capturing", "Taking the screenshot…", "Tomando la captura…", "正在截图…"},
+      {"capturing", "Select the area on the screen…", "Selecciona el área en la pantalla…",
+       "请在屏幕上选择区域…"},
+      {"select_hint",
+       "Drag to select the area to send.   Enter: whole screen.   Esc: cancel.",
+       "Arrastra para seleccionar el área.   Enter: toda la pantalla.   Esc: cancelar.",
+       "拖动以选择要发送的区域。   Enter：整个屏幕。   Esc：取消。"},
       {"capture_failed", "Could not take the screenshot.",
        "No se pudo tomar la captura.", "无法截图。"},
       {"image_label", "[Screenshot]", "[Captura]", "[截图]"},
@@ -8341,13 +8357,26 @@ void GuiApplication::BeginSupportScreenshot() {
 }
 
 void GuiApplication::FinishSupportScreenshot() {
+#ifdef _WIN32
+  if (!support_capture_task_.valid()) {
+    // The window is hidden by now: freeze the screens and let the user select
+    // an area on a separate thread, which owns the selection window.
+    support_capture_task_ = std::async(std::launch::async, [hint = SupportText("select_hint")] {
+      return SelectSupportScreenshot(1000 * 1000, hint);
+    });
+    return;
+  }
+  if (support_capture_task_.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+    return;
   support_capturing_ = false;
   support_model_dirty_ = true;
-#ifdef _WIN32
-  SupportScreenshot shot;
-  const bool ok = CaptureSupportScreenshot(&shot, 1000 * 1000);
+  SupportScreenshot shot = support_capture_task_.get();
   ShowMainWindow();
-  if (!ok) {
+  if (shot.status == SupportScreenshotStatus::kCancelled) {
+    support_status_.clear();
+    return;
+  }
+  if (shot.status != SupportScreenshotStatus::kOk) {
     support_status_ = SupportText("capture_failed");
     return;
   }

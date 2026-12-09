@@ -10,6 +10,7 @@
 #include <atomic>
 #include <chrono>
 #include <functional>
+#include <future>
 #include <memory>
 #include <optional>
 #include <string>
@@ -21,6 +22,9 @@
 #include "rendering/video_geometry.h"
 #include "runtime/cursor_state_provider.h"
 #include "runtime/gui_runtime.h"
+#ifdef _WIN32
+#include "platform/windows/gui/support_screenshot.h"
+#endif
 
 namespace crossdesk {
 
@@ -136,6 +140,9 @@ private:
   std::deque<std::string> support_upload_;  // screenshot parts still to send
   bool support_capturing_ = false;
   std::chrono::steady_clock::time_point support_capture_at_{};
+#ifdef _WIN32
+  std::future<SupportScreenshot> support_capture_task_;  // area selection
+#endif
   void SyncSupportChat();
   void SendSupportMessage(const std::string& text, const std::string& name);
   bool SendSupportSignal(const std::string& message);
