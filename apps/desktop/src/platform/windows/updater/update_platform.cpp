@@ -228,7 +228,7 @@ int RunViaService(const fs::path& job) {
   const std::string request = "update-install " + job.u8string();
   char reply[1024] = {0};
   DWORD read = 0;
-  if (!CallNamedPipeW(L"\.pipeCrossDeskService", const_cast<char*>(request.data()),
+  if (!CallNamedPipeW(L"\\\\.\\pipe\\CrossDeskService", const_cast<char*>(request.data()),
           static_cast<DWORD>(request.size()), reply, sizeof(reply) - 1, &read, 5000))
     return -1;
   HANDLE process = nullptr;
