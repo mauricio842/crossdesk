@@ -275,8 +275,10 @@ void GuiApplication::TickLocalHost() {
           // Authentication, credential changes and connection ownership stay
           // exclusively in the persistent host's own signaling exchange.
           // custom: the signed-in user's answer to an access request.
+          // custom: the signed-in user's support chat messages.
           if (peer_ && (type == "recent_connections_presence" || type == "announcements_list" ||
-                        type == "access_response"))
+                        type == "access_response" || type == "support_message" ||
+                        type == "support_history"))
             MiniRtcSendSignalMessage(peer_, text.data(), text.size());
         } else if (op == "password") {
           if (!RequestPasswordChange(message.at("password").get<std::string>()))

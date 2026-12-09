@@ -121,6 +121,32 @@ private:
   std::map<std::string, AccessAttempt> access_attempts_;
   // Sessions that already asked automatically (one time each).
   std::map<std::string, const void*> access_auto_sent_;
+  // custom: support chat with the support team.
+  struct SupportChatItem {
+    int64_t id = 0;  // 0 while the server has not stored it yet
+    bool from_support = false;
+    std::string author, text, client_id;
+    int64_t created_at = 0;
+  };
+  void SyncSupportChat();
+  void SendSupportMessage(const std::string& text, const std::string& name);
+  void LoadSupportChatState();
+  void SaveSupportChatState();
+  std::string SupportText(const char* key) const;
+  std::vector<SupportChatItem> support_items_;
+  std::optional<SupportChatItem> support_pending_;
+  std::chrono::steady_clock::time_point support_pending_deadline_{};
+  std::chrono::steady_clock::time_point support_next_history_{};
+  int64_t support_last_seen_ = 0;
+  int support_history_attempts_ = 0;
+  bool support_state_loaded_ = false;
+  bool support_history_received_ = false;
+  bool support_was_connected_ = false;
+  bool support_model_dirty_ = true;
+  bool support_was_open_ = false;
+  int support_language_ = -2;
+  std::string support_name_;
+  std::string support_status_;
   void SyncPlatformDialogs();
   void SyncStreamWindows();
   void InitializeStreamWindow(StreamView& view);

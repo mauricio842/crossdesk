@@ -1139,6 +1139,9 @@ struct GuiApplication::SlintUi {
   std::chrono::steady_clock::time_point gallery_network_synced{};
   std::shared_ptr<slint::VectorModel<ui::GalleryNetworkDevice>> gallery_network_model =
       std::make_shared<slint::VectorModel<ui::GalleryNetworkDevice>>();
+  // custom: support chat messages shown in the main window.
+  std::shared_ptr<slint::VectorModel<ui::SupportChatEntry>> support_model =
+      std::make_shared<slint::VectorModel<ui::SupportChatEntry>>();
   gallery::WindowState connection_window, gallery_window;
   gallery::FullscreenTransition gallery_transition;
   int restore_ticks[2] = {};
@@ -2435,6 +2438,11 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
   // custom: attended access requests.
   main->on_connection_request_access([this] { RequestAccess(); });
   main->on_access_request_respond([this](bool accept) { RespondAccessRequest(accept); });
+  // custom: support chat.
+  main->set_support_messages(ui_->support_model);
+  main->on_support_send([this](slint::SharedString text, slint::SharedString name) {
+    SendSupportMessage(std::string(text), std::string(name));
+  });
   main->on_open_permissions([this, main] {
 #ifdef __APPLE__
     mac_permission_dialog_dismissed_ = false;
@@ -3165,6 +3173,7 @@ void GuiApplication::Tick() {
   SyncGallery();
   SyncConnectionDialog();
   SyncAccessRequests();  // custom
+  SyncSupportChat();  // custom
   SyncPlatformDialogs();
   // A background or obstructed launch must not consume the first presentation.
   if (ui_->main->get_release_welcome_pending() &&
@@ -8091,6 +8100,303 @@ void GuiApplication::SyncAccessRequests() {
     window->set_access_request_accept_label(UiText(AccessText("accept")));
     window->set_access_request_reject_label(UiText(AccessText("reject")));
   }
+}
+
+// custom: support chat with the support team (see crossdesk-server
+// support_chat_store.cpp). Messages travel over this device's own signaling
+// connection; the server keeps the conversation.
+std::string GuiApplication::SupportText(const char* key) const {
+  struct Entry {
+    const char* key;
+    const char* en;
+    const char* es;
+    const char* zh;
+  };
+  static constexpr Entry kTexts[] = {
+      {"button", "Support", "Soporte", "支持"},
+      {"title", "Contact TechBench support", "Contactar a soporte de TechBench",
+       "联系 TechBench 支持"},
+      {"intro", "Describe the problem. A technician will reply here.",
+       "Describe el problema. Un técnico te responderá aquí.",
+       "请描述问题，技术人员会在这里回复。"},
+      {"empty", "No messages yet.", "Aún no hay mensajes.", "暂无消息。"},
+      {"name", "Your name (optional)", "Tu nombre (opcional)", "您的姓名（可选）"},
+      {"message", "Write your message…", "Escribe tu mensaje…", "输入消息…"},
+      {"send", "Send", "Enviar", "发送"},
+      {"close", "Close", "Cerrar", "关闭"},
+      {"you", "You", "Tú", "您"},
+      {"support", "Support", "Soporte", "支持"},
+      {"sending", "Sending…", "Enviando…", "正在发送…"},
+      {"sent", "We received your message. A technician will reply soon.",
+       "Recibimos tu mensaje. Un técnico te responderá pronto.",
+       "我们已收到您的消息，技术人员会尽快回复。"},
+      {"offline", "Not connected to the server. Try again in a moment.",
+       "Sin conexión con el servidor. Inténtalo de nuevo en un momento.",
+       "未连接到服务器，请稍后重试。"},
+      {"failed", "The message was not sent. Try again.",
+       "El mensaje no se envió. Inténtalo de nuevo.", "消息未发送，请重试。"},
+      {"rate_limited", "Too many messages. Wait a few minutes.",
+       "Demasiados mensajes. Espera unos minutos.", "消息过多，请稍等几分钟。"},
+      {"too_long", "The message is too long (2000 characters at most).",
+       "El mensaje es demasiado largo (máximo 2000 caracteres).",
+       "消息过长（最多 2000 个字符）。"},
+  };
+  for (const auto& entry : kTexts) {
+    if (std::strcmp(entry.key, key) != 0) continue;
+    if (localization_language_index_ == 0) return entry.zh;
+    if (localization_language_index_ == 8) return entry.es;
+    return entry.en;
+  }
+  return key;
+}
+
+void GuiApplication::LoadSupportChatState() {
+  support_state_loaded_ = true;
+  if (!path_manager_) return;
+  try {
+    std::ifstream in(path_manager_->GetConfigPath() / "support_chat.json");
+    if (!in) return;
+    const auto state = nlohmann::json::parse(in, nullptr, false);
+    if (!state.is_object()) return;
+    if (state.contains("last_seen") && state["last_seen"].is_number_integer())
+      support_last_seen_ = state["last_seen"].get<int64_t>();
+    if (state.contains("name") && state["name"].is_string() &&
+        state["name"].get_ref<const std::string&>().size() <= 64)
+      support_name_ = state["name"].get<std::string>();
+  } catch (const std::exception&) {
+    LOG_WARN("Could not read the support chat state");
+  }
+}
+
+void GuiApplication::SaveSupportChatState() {
+  if (!path_manager_) return;
+  try {
+    const auto dir = path_manager_->GetConfigPath();
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    std::ofstream out(dir / "support_chat.json", std::ios::trunc);
+    out << nlohmann::json{{"last_seen", support_last_seen_}, {"name", support_name_}}
+               .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+  } catch (const std::exception&) {
+    LOG_WARN("Could not save the support chat state");
+  }
+}
+
+void GuiApplication::SendSupportMessage(const std::string& raw_text,
+                                        const std::string& raw_name) {
+  if (!ui_ || support_pending_) return;
+  const auto first = raw_text.find_first_not_of(" \t\r\n");
+  if (first == std::string::npos) return;
+  const auto last = raw_text.find_last_not_of(" \t\r\n");
+  const std::string text = raw_text.substr(first, last - first + 1);
+  if (text.size() > 2000) {
+    support_status_ = SupportText("too_long");
+    support_model_dirty_ = true;
+    return;
+  }
+  std::string name = raw_name;
+  name.erase(std::remove_if(name.begin(), name.end(),
+                            [](unsigned char c) { return c < 0x20 || c == 0x7f; }),
+             name.end());
+  if (name.size() > 64) name.clear();
+  if (name != support_name_) {
+    support_name_ = name;
+    SaveSupportChatState();
+  }
+  SupportChatItem item;
+  item.text = text;
+  item.author = name;
+  item.client_id = "c" + std::to_string(std::chrono::steady_clock::now()
+                                            .time_since_epoch()
+                                            .count());
+  item.created_at = std::chrono::duration_cast<std::chrono::seconds>(
+                        std::chrono::system_clock::now().time_since_epoch())
+                        .count();
+  const auto message = nlohmann::json{{"type", "support_message"},
+                                      {"text", item.text},
+                                      {"name", item.author},
+                                      {"client_id", item.client_id}}
+                           .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+  if (!peer_ || PeerSendSignalMessage(peer_, message.data(), message.size()) != 0) {
+    support_status_ = SupportText("offline");
+    support_model_dirty_ = true;
+    return;
+  }
+  support_pending_ = std::move(item);
+  support_pending_deadline_ = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+  support_status_ = SupportText("sending");
+  ui_->main->set_support_draft({});
+  support_model_dirty_ = true;
+}
+
+void GuiApplication::SyncSupportChat() {
+  if (!ui_) return;
+  auto& main = ui_->main;
+  const auto now = std::chrono::steady_clock::now();
+  if (!support_state_loaded_) {
+    LoadSupportChatState();
+    main->set_support_name(UiText(support_name_));
+  }
+
+  auto parse = [](const nlohmann::json& value) -> std::optional<SupportChatItem> {
+    if (!value.is_object() || !value.contains("id") || !value["id"].is_number_integer() ||
+        !value.contains("text") || !value["text"].is_string())
+      return std::nullopt;
+    SupportChatItem item;
+    item.id = value["id"].get<int64_t>();
+    item.text = value["text"].get<std::string>();
+    item.from_support = value.contains("from") && value["from"] == "support";
+    if (value.contains("author") && value["author"].is_string())
+      item.author = value["author"].get<std::string>();
+    if (value.contains("created_at") && value["created_at"].is_number_integer())
+      item.created_at = value["created_at"].get<int64_t>();
+    return item;
+  };
+  auto add = [this](SupportChatItem item) {
+    for (const auto& existing : support_items_)
+      if (existing.id == item.id) return false;
+    support_items_.push_back(std::move(item));
+    std::sort(support_items_.begin(), support_items_.end(),
+              [](const auto& a, const auto& b) { return a.id < b.id; });
+    return true;
+  };
+  auto restore_draft = [&main](const std::string& text) {
+    if (main->get_support_draft().empty()) main->set_support_draft(UiText(text));
+  };
+
+  std::deque<nlohmann::json> events;
+  {
+    std::lock_guard lock(support_mutex_);
+    events.swap(support_events_);
+  }
+  bool new_reply = false;
+  for (const auto& event : events) {
+    try {
+      const auto type = event.value("type", std::string());
+      if (type == "support_history") {
+        support_history_received_ = true;
+        std::vector<SupportChatItem> items;
+        if (event.contains("messages") && event["messages"].is_array())
+          for (const auto& value : event["messages"])
+            if (auto item = parse(value)) items.push_back(std::move(*item));
+        support_items_ = std::move(items);
+        support_model_dirty_ = true;
+      } else if (type == "support_message" && event.contains("message")) {
+        if (auto item = parse(event["message"])) {
+          const bool reply = item->from_support;
+          if (add(std::move(*item))) {
+            new_reply |= reply;
+            support_model_dirty_ = true;
+          }
+        }
+      } else if (type == "support_message_ack") {
+        const auto client_id = event.value("client_id", std::string());
+        if (!support_pending_ || client_id != support_pending_->client_id) continue;
+        const auto status = event.value("status", std::string());
+        if (status == "ok") {
+          if (event.contains("message"))
+            if (auto item = parse(event["message"])) add(std::move(*item));
+          support_status_ = SupportText("sent");
+        } else {
+          restore_draft(support_pending_->text);
+          support_status_ = SupportText(status == "rate_limited" ? "rate_limited" : "failed");
+        }
+        support_pending_.reset();
+        support_model_dirty_ = true;
+      } else if (type == "support_cleared") {
+        support_items_.clear();
+        support_status_.clear();
+        support_model_dirty_ = true;
+      }
+    } catch (const std::exception&) {
+      // Malformed signaling input never reaches the UI.
+    }
+  }
+
+  if (support_pending_ && now >= support_pending_deadline_) {
+    restore_draft(support_pending_->text);
+    support_pending_.reset();
+    support_status_ = SupportText("failed");
+    support_model_dirty_ = true;
+  }
+
+  // Ask for the conversation after every sign-in, until the server answers.
+  const bool connected = signal_connected_.load();
+  if (connected && !support_was_connected_) {
+    support_history_received_ = false;
+    support_history_attempts_ = 0;
+    support_next_history_ = now + std::chrono::seconds(2);
+  }
+  support_was_connected_ = connected;
+  const bool open = main->get_support_open();
+  if (open && !support_was_open_ && !support_history_received_) {
+    support_history_attempts_ = 0;
+    support_next_history_ = now;
+  }
+  if ((connected || open) && !support_history_received_ && support_history_attempts_ < 6 &&
+      now >= support_next_history_ && peer_) {
+    ++support_history_attempts_;
+    support_next_history_ = now + std::chrono::seconds(5);
+    const auto message = nlohmann::json{{"type", "support_history"}}.dump();
+    PeerSendSignalMessage(peer_, message.data(), message.size());
+  }
+
+  // A new reply opens the conversation so the user sees it.
+  if (new_reply && !open) {
+    main->set_support_open(true);
+    ShowMainWindow();
+  }
+  const bool visible = main->get_support_open();
+  if (visible && !support_was_open_ && !support_pending_) {
+    support_status_.clear();
+    support_model_dirty_ = true;
+  }
+  support_was_open_ = visible;
+
+  int64_t newest_reply = 0;
+  int unread = 0;
+  for (const auto& item : support_items_) {
+    if (!item.from_support) continue;
+    newest_reply = std::max(newest_reply, item.id);
+    if (item.id > support_last_seen_) ++unread;
+  }
+  if (visible && newest_reply > support_last_seen_) {
+    support_last_seen_ = newest_reply;
+    unread = 0;
+    SaveSupportChatState();
+  }
+  main->set_support_unread(unread);
+
+  if (support_language_ != localization_language_index_) {
+    support_language_ = localization_language_index_;
+    support_model_dirty_ = true;
+  }
+  if (!support_model_dirty_) return;
+  support_model_dirty_ = false;
+  main->set_support_button_label(UiText(SupportText("button")));
+  main->set_support_title(UiText(SupportText("title")));
+  main->set_support_intro(UiText(SupportText("intro")));
+  main->set_support_empty(UiText(SupportText("empty")));
+  main->set_support_name_placeholder(UiText(SupportText("name")));
+  main->set_support_message_placeholder(UiText(SupportText("message")));
+  main->set_support_send_label(UiText(SupportText("send")));
+  main->set_support_close_label(UiText(SupportText("close")));
+  main->set_support_status(UiText(support_status_));
+  main->set_support_sending(support_pending_.has_value());
+  auto row = [this](const SupportChatItem& item, bool pending) {
+    std::string who = item.from_support
+                          ? SupportText("support") + (item.author.empty() ? "" : " · " + item.author)
+                          : (item.author.empty() ? SupportText("you") : item.author);
+    std::string meta = who;
+    if (pending) meta += " · " + SupportText("sending");
+    else if (item.created_at > 0) meta += " · " + std::string(LocalDateTime(item.created_at));
+    return ui::SupportChatEntry{item.from_support, UiText(meta), UiText(item.text), pending};
+  };
+  std::vector<ui::SupportChatEntry> rows;
+  rows.reserve(support_items_.size() + 1);
+  for (const auto& item : support_items_) rows.push_back(row(item, false));
+  if (support_pending_) rows.push_back(row(*support_pending_, true));
+  ui::UpdateModelRows(*ui_->support_model, std::move(rows));
 }
 
 }  // namespace crossdesk

@@ -253,6 +253,11 @@ class GuiRuntime : protected gui_detail::GuiState {
   std::deque<std::string> cancelled_access_requests_;
   std::map<std::string, AccessResult> access_results_;  // by remote ID
   void QueueAccessMessage(const nlohmann::json& message);
+  // custom: support chat (support_chat_runtime.cpp). Filled from signaling
+  // callbacks; consumed by the UI tick.
+  std::mutex support_mutex_;
+  std::deque<nlohmann::json> support_events_;
+  void QueueSupportMessage(const nlohmann::json& message);
   std::string BuildHostInformation(bool advertise_trust = false,
       const std::vector<DisplayResolutionPreference>& preferences = {});
   void AnnounceHostCapabilities(const std::string& id);
