@@ -278,7 +278,7 @@ void GuiApplication::TickLocalHost() {
           // custom: the signed-in user's support chat messages.
           if (peer_ && (type == "recent_connections_presence" || type == "announcements_list" ||
                         type == "access_response" || type == "support_message" ||
-                        type == "support_history"))
+                        type == "support_history" || type == "support_image"))
             MiniRtcSendSignalMessage(peer_, text.data(), text.size());
         } else if (op == "password") {
           if (!RequestPasswordChange(message.at("password").get<std::string>()))

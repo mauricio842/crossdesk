@@ -899,6 +899,15 @@ export component MainWindow inherits Window {
     in property <string> support-send-label: "Send";
     in property <string> support-close-label: "Close";
     callback support-send(string, string);
+    in property <bool> support-screenshot-available: false;
+    in property <bool> support-capturing: false;
+    in property <bool> support-has-image: false;
+    in property <image> support-image;
+    in property <string> support-screenshot-label: "Screenshot";
+    in property <string> support-remove-label: "Remove";
+    in property <string> support-attached-label: "Screenshot attached. It is sent with your message.";
+    callback support-screenshot();
+    callback support-remove-image();
     in property <string> connection-status-text: "";
     in property <bool> connection-pending: false;
     in property <bool> connection-password-required: false;
@@ -3336,7 +3345,7 @@ export component MainWindow inherits Window {
             Rectangle {
                 x: 16px; y: support-intro-text.y + support-intro-text.height + 10px;
                 width: parent.width - 32px;
-                height: support-name-field.y - self.y - 10px;
+                height: support-name-field.y - self.y - 10px - (root.support-has-image ? 70px : 0px);
                 background: WorkbenchStyle.field-surface;
                 border-radius: 8px;
                 clip: true;
@@ -3390,9 +3399,41 @@ export component MainWindow inherits Window {
                     }
                 }
             }
+            // custom: the screenshot that will be sent with the next message.
+            if root.support-has-image: Rectangle {
+                x: 16px; y: support-name-field.y - 70px;
+                width: parent.width - 32px; height: 62px;
+                background: WorkbenchStyle.field-surface;
+                border-radius: 8px;
+                Image {
+                    x: 6px; y: 6px; width: 88px; height: 50px;
+                    source: root.support-image;
+                    image-fit: contain;
+                }
+                Text {
+                    x: 104px; y: 0px; width: parent.width - 104px - 100px; height: parent.height;
+                    text: root.support-attached-label;
+                    color: WorkbenchStyle.text; font-size: 12px;
+                    vertical-alignment: center; wrap: word-wrap;
+                }
+                WorkbenchButton {
+                    x: parent.width - 92px; y: (parent.height - self.height) / 2;
+                    width: 84px; height: 30px;
+                    text: root.support-remove-label;
+                    enabled: !root.support-sending;
+                    clicked => { root.support-remove-image(); }
+                }
+            }
+            if root.support-screenshot-available: WorkbenchButton {
+                x: parent.width - 16px - 112px; y: support-name-field.y;
+                width: 112px; height: 30px;
+                text: root.support-screenshot-label;
+                enabled: !root.support-sending && !root.support-capturing;
+                clicked => { root.support-screenshot(); }
+            }
             support-name-field := RoundedLineEdit {
                 x: 16px; y: support-message-field.y - self.height - 8px;
-                width: parent.width - 32px; height: 30px;
+                width: parent.width - 32px - (root.support-screenshot-available ? 120px : 0px); height: 30px;
                 font-size: 12px;
                 placeholder-text: root.support-name-placeholder;
                 text <=> root.support-name;
@@ -3409,7 +3450,8 @@ export component MainWindow inherits Window {
                 y: support-message-field.y + support-message-field.height - self.height;
                 width: 84px; height: 36px;
                 primary: true; text: root.support-send-label;
-                enabled: !root.support-sending && root.support-draft != "";
+                enabled: !root.support-sending && !root.support-capturing
+                    && (root.support-draft != "" || root.support-has-image);
                 clicked => { root.support-send(root.support-draft, root.support-name); }
             }
             Text {

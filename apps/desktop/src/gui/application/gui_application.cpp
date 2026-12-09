@@ -69,6 +69,7 @@
 #include "platform/windows/gui/folder_dialog.h"
 #include "platform/windows/gui/slint_backend.h"
 #include "platform/windows/gui/session_end_observer.h"
+#include "platform/windows/gui/support_screenshot.h"
 #include "platform/windows/gui/tray/win_tray.h"
 #include "platform/windows/gui/window_fullscreen_shortcut.h"
 #include "platform/windows/gui/window_icons.h"
@@ -2443,6 +2444,11 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
   main->on_support_send([this](slint::SharedString text, slint::SharedString name) {
     SendSupportMessage(std::string(text), std::string(name));
   });
+  main->on_support_screenshot([this] { BeginSupportScreenshot(); });
+  main->on_support_remove_image([this] { ClearSupportScreenshot(); });
+#ifdef _WIN32
+  main->set_support_screenshot_available(true);
+#endif
   main->on_open_permissions([this, main] {
 #ifdef __APPLE__
     mac_permission_dialog_dismissed_ = false;
@@ -8143,6 +8149,14 @@ std::string GuiApplication::SupportText(const char* key) const {
        "El chat de soporte solo funciona en la pantalla del propio equipo, no en "
        "una sesión de Escritorio remoto.",
        "支持聊天只能在本机屏幕上使用，不能在远程桌面会话中使用。"},
+      {"screenshot", "Screenshot", "Captura", "截图"},
+      {"remove", "Remove", "Quitar", "移除"},
+      {"attached", "Screenshot attached. It is sent with your message.",
+       "Captura adjunta. Se envía con tu mensaje.", "已附加截图，将随消息发送。"},
+      {"capturing", "Taking the screenshot…", "Tomando la captura…", "正在截图…"},
+      {"capture_failed", "Could not take the screenshot.",
+       "No se pudo tomar la captura.", "无法截图。"},
+      {"image_label", "[Screenshot]", "[Captura]", "[截图]"},
       {"too_long", "The message is too long (2000 characters at most).",
        "El mensaje es demasiado largo (máximo 2000 caracteres).",
        "消息过长（最多 2000 个字符）。"},
@@ -8207,11 +8221,13 @@ bool GuiApplication::SendSupportSignal(const std::string& message) {
 
 void GuiApplication::SendSupportMessage(const std::string& raw_text,
                                         const std::string& raw_name) {
-  if (!ui_ || support_pending_) return;
+  if (!ui_ || support_pending_ || support_capturing_) return;
+  const bool with_image = !support_image_jpeg_.empty();
   const auto first = raw_text.find_first_not_of(" \t\r\n");
-  if (first == std::string::npos) return;
+  if (first == std::string::npos && !with_image) return;
   const auto last = raw_text.find_last_not_of(" \t\r\n");
-  const std::string text = raw_text.substr(first, last - first + 1);
+  const std::string text =
+      first == std::string::npos ? std::string() : raw_text.substr(first, last - first + 1);
   if (text.size() > 2000) {
     support_status_ = SupportText("too_long");
     support_model_dirty_ = true;
@@ -8235,6 +8251,57 @@ void GuiApplication::SendSupportMessage(const std::string& raw_text,
   item.created_at = std::chrono::duration_cast<std::chrono::seconds>(
                         std::chrono::system_clock::now().time_since_epoch())
                         .count();
+  item.has_image = with_image;
+  if (with_image) {
+    // Base64 parts of at most 48000 characters; text and name go in part 0.
+    static constexpr char kAlphabet[] =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string encoded;
+    encoded.reserve((support_image_jpeg_.size() + 2) / 3 * 4);
+    const auto& raw = support_image_jpeg_;
+    for (size_t i = 0; i < raw.size(); i += 3) {
+      uint32_t chunk = static_cast<uint8_t>(raw[i]) << 16;
+      if (i + 1 < raw.size()) chunk |= static_cast<uint8_t>(raw[i + 1]) << 8;
+      if (i + 2 < raw.size()) chunk |= static_cast<uint8_t>(raw[i + 2]);
+      encoded += kAlphabet[(chunk >> 18) & 63];
+      encoded += kAlphabet[(chunk >> 12) & 63];
+      encoded += i + 1 < raw.size() ? kAlphabet[(chunk >> 6) & 63] : '=';
+      encoded += i + 2 < raw.size() ? kAlphabet[chunk & 63] : '=';
+    }
+    constexpr size_t kPart = 48000;
+    const int parts = static_cast<int>((encoded.size() + kPart - 1) / kPart);
+    if (parts < 1 || parts > 32) {
+      support_status_ = SupportText("capture_failed");
+      support_model_dirty_ = true;
+      return;
+    }
+    if (!signal_connected_ && !SupportRelayActive()) {
+      support_status_ = SupportText("offline");
+      support_model_dirty_ = true;
+      return;
+    }
+    support_upload_.clear();
+    for (int part = 0; part < parts; ++part) {
+      nlohmann::json chunk = {{"type", "support_image"},
+                              {"client_id", item.client_id},
+                              {"part", part},
+                              {"parts", parts},
+                              {"data", encoded.substr(part * kPart, kPart)}};
+      if (part == 0) {
+        chunk["text"] = item.text;
+        chunk["name"] = item.author;
+      }
+      support_upload_.push_back(
+          chunk.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
+    }
+    support_pending_ = std::move(item);
+    support_pending_deadline_ = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+    support_status_ = SupportText("sending");
+    ui_->main->set_support_draft({});
+    ClearSupportScreenshot();
+    support_model_dirty_ = true;
+    return;
+  }
   const auto message = nlohmann::json{{"type", "support_message"},
                                       {"text", item.text},
                                       {"name", item.author},
@@ -8251,6 +8318,47 @@ void GuiApplication::SendSupportMessage(const std::string& raw_text,
   support_status_ = SupportText("sending");
   ui_->main->set_support_draft({});
   support_model_dirty_ = true;
+}
+
+void GuiApplication::BeginSupportScreenshot() {
+#ifdef _WIN32
+  if (!ui_ || support_capturing_ || support_pending_) return;
+  // Hide CrossDesk so the screenshot shows the user's problem, not this window.
+  ui_->main->window().set_minimized(true);
+  support_capturing_ = true;
+  support_capture_at_ = std::chrono::steady_clock::now() + std::chrono::milliseconds(700);
+  support_status_ = SupportText("capturing");
+  support_model_dirty_ = true;
+#endif
+}
+
+void GuiApplication::FinishSupportScreenshot() {
+  support_capturing_ = false;
+  support_model_dirty_ = true;
+#ifdef _WIN32
+  SupportScreenshot shot;
+  const bool ok = CaptureSupportScreenshot(&shot, 1000 * 1000);
+  ShowMainWindow();
+  if (!ok) {
+    support_status_ = SupportText("capture_failed");
+    return;
+  }
+  slint::SharedPixelBuffer<slint::Rgba8Pixel> pixels(shot.preview_width, shot.preview_height);
+  std::memcpy(pixels.begin(), shot.preview_rgba.data(),
+              std::min(shot.preview_rgba.size(),
+                       static_cast<size_t>(shot.preview_width) * shot.preview_height * 4));
+  ui_->main->set_support_image(slint::Image(pixels));
+  ui_->main->set_support_has_image(true);
+  support_image_jpeg_ = std::move(shot.jpeg);
+  support_status_.clear();
+#endif
+}
+
+void GuiApplication::ClearSupportScreenshot() {
+  support_image_jpeg_.clear();
+  if (!ui_) return;
+  ui_->main->set_support_has_image(false);
+  ui_->main->set_support_image(slint::Image());
 }
 
 void GuiApplication::SyncSupportChat() {
@@ -8274,6 +8382,7 @@ void GuiApplication::SyncSupportChat() {
       item.author = value["author"].get<std::string>();
     if (value.contains("created_at") && value["created_at"].is_number_integer())
       item.created_at = value["created_at"].get<int64_t>();
+    item.has_image = value.contains("image") && value["image"] == true;
     return item;
   };
   auto add = [this](SupportChatItem item) {
@@ -8337,7 +8446,18 @@ void GuiApplication::SyncSupportChat() {
     }
   }
 
+  // One screenshot part per tick keeps the signaling queue short.
+  if (support_pending_ && !support_upload_.empty()) {
+    if (SendSupportSignal(support_upload_.front())) {
+      support_upload_.pop_front();
+    } else {
+      support_upload_.clear();
+      support_pending_deadline_ = now;  // fails below
+    }
+  }
+  if (support_capturing_ && now >= support_capture_at_) FinishSupportScreenshot();
   if (support_pending_ && now >= support_pending_deadline_) {
+    support_upload_.clear();
     restore_draft(support_pending_->text);
     support_pending_.reset();
     support_status_ = SupportText("failed");
@@ -8428,6 +8548,10 @@ void GuiApplication::SyncSupportChat() {
   main->set_support_close_label(UiText(SupportText("close")));
   main->set_support_status(UiText(support_status_));
   main->set_support_sending(support_pending_.has_value());
+  main->set_support_capturing(support_capturing_);
+  main->set_support_screenshot_label(UiText(SupportText("screenshot")));
+  main->set_support_remove_label(UiText(SupportText("remove")));
+  main->set_support_attached_label(UiText(SupportText("attached")));
   auto row = [this](const SupportChatItem& item, bool pending) {
     std::string who = item.from_support
                           ? SupportText("support") + (item.author.empty() ? "" : " · " + item.author)
@@ -8435,7 +8559,10 @@ void GuiApplication::SyncSupportChat() {
     std::string meta = who;
     if (pending) meta += " · " + SupportText("sending");
     else if (item.created_at > 0) meta += " · " + std::string(LocalDateTime(item.created_at));
-    return ui::SupportChatEntry{item.from_support, UiText(meta), UiText(item.text), pending};
+    std::string text = item.text;
+    if (item.has_image)
+      text = SupportText("image_label") + (text.empty() ? "" : "\n" + text);
+    return ui::SupportChatEntry{item.from_support, UiText(meta), UiText(text), pending};
   };
   std::vector<ui::SupportChatEntry> rows;
   rows.reserve(support_items_.size() + 1);

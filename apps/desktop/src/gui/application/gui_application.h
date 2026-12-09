@@ -127,7 +127,15 @@ private:
     bool from_support = false;
     std::string author, text, client_id;
     int64_t created_at = 0;
+    bool has_image = false;
   };
+  void BeginSupportScreenshot();
+  void FinishSupportScreenshot();
+  void ClearSupportScreenshot();
+  std::string support_image_jpeg_;  // attached to the next message
+  std::deque<std::string> support_upload_;  // screenshot parts still to send
+  bool support_capturing_ = false;
+  std::chrono::steady_clock::time_point support_capture_at_{};
   void SyncSupportChat();
   void SendSupportMessage(const std::string& text, const std::string& name);
   bool SendSupportSignal(const std::string& message);

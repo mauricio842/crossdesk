@@ -24,7 +24,8 @@ void GuiRuntime::TickSupportChannel() {
       const auto request = nlohmann::json::parse(text, nullptr, false);
       if (!request.is_object() || !request.contains("type")) continue;
       const auto& type = request["type"];
-      if (type == "support_message" || type == "support_history")
+      if (type == "support_message" || type == "support_history" ||
+          type == "support_image")
         MiniRtcSendSignalMessage(peer_, text.data(), text.size());
     } catch (const std::exception&) {
       // Malformed local input is ignored.
