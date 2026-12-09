@@ -8143,6 +8143,12 @@ std::string GuiApplication::SupportText(const char* key) const {
        "请描述问题，技术人员会在这里回复。"},
       {"empty", "No messages yet.", "Aún no hay mensajes.", "暂无消息。"},
       {"name", "Your name (optional)", "Tu nombre (opcional)", "您的姓名（可选）"},
+      {"company", "Company (optional)", "Empresa (opcional)", "公司（可选）"},
+      {"phone", "Phone and extension (optional)", "Teléfono y extensión (opcional)",
+       "电话和分机（可选）"},
+      {"closed", "Your request was closed. Write again if you need more help.",
+       "Tu solicitud se cerró. Escribe de nuevo si necesitas más ayuda.",
+       "您的请求已关闭。如需更多帮助，请再次留言。"},
       {"message", "Write your message…", "Escribe tu mensaje…", "输入消息…"},
       {"send", "Send", "Enviar", "发送"},
       {"close", "Close", "Cerrar", "关闭"},
@@ -8204,6 +8210,12 @@ void GuiApplication::LoadSupportChatState() {
     if (state.contains("name") && state["name"].is_string() &&
         state["name"].get_ref<const std::string&>().size() <= 64)
       support_name_ = state["name"].get<std::string>();
+    if (state.contains("company") && state["company"].is_string() &&
+        state["company"].get_ref<const std::string&>().size() <= 100)
+      support_company_ = state["company"].get<std::string>();
+    if (state.contains("phone") && state["phone"].is_string() &&
+        state["phone"].get_ref<const std::string&>().size() <= 40)
+      support_phone_ = state["phone"].get<std::string>();
   } catch (const std::exception&) {
     LOG_WARN("Could not read the support chat state");
   }
@@ -8216,7 +8228,8 @@ void GuiApplication::SaveSupportChatState() {
     std::error_code ec;
     std::filesystem::create_directories(dir, ec);
     std::ofstream out(dir / "support_chat.json", std::ios::trunc);
-    out << nlohmann::json{{"last_seen", support_last_seen_}, {"name", support_name_}}
+    out << nlohmann::json{{"last_seen", support_last_seen_}, {"name", support_name_},
+                          {"company", support_company_}, {"phone", support_phone_}}
                .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
   } catch (const std::exception&) {
     LOG_WARN("Could not save the support chat state");
@@ -8257,13 +8270,29 @@ void GuiApplication::SendSupportMessage(const std::string& raw_text,
     support_model_dirty_ = true;
     return;
   }
-  std::string name = raw_name;
-  name.erase(std::remove_if(name.begin(), name.end(),
-                            [](unsigned char c) { return c < 0x20 || c == 0x7f; }),
-             name.end());
-  if (name.size() > 64) name.clear();
-  if (name != support_name_) {
+  // One line each, without control characters, within the server's limits.
+  auto clean = [](std::string value, size_t max) {
+    value.erase(std::remove_if(value.begin(), value.end(),
+                               [](unsigned char c) { return c < 0x20 || c == 0x7f; }),
+                value.end());
+    const auto first = value.find_first_not_of(' ');
+    const auto last = value.find_last_not_of(' ');
+    value = first == std::string::npos ? std::string()
+                                       : value.substr(first, last - first + 1);
+    if (value.size() > max) {
+      size_t end = max;
+      while (end > 0 && (static_cast<unsigned char>(value[end]) & 0xC0) == 0x80) --end;
+      value.resize(end);
+    }
+    return value;
+  };
+  const std::string name = clean(raw_name, 64);
+  const std::string company = clean(std::string(ui_->main->get_support_company()), 100);
+  const std::string phone = clean(std::string(ui_->main->get_support_phone()), 40);
+  if (name != support_name_ || company != support_company_ || phone != support_phone_) {
     support_name_ = name;
+    support_company_ = company;
+    support_phone_ = phone;
     SaveSupportChatState();
   }
   SupportChatItem item;
@@ -8314,6 +8343,8 @@ void GuiApplication::SendSupportMessage(const std::string& raw_text,
       if (part == 0) {
         chunk["text"] = item.text;
         chunk["name"] = item.author;
+        chunk["company"] = company;
+        chunk["phone"] = phone;
       }
       support_upload_.push_back(
           chunk.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
@@ -8329,6 +8360,8 @@ void GuiApplication::SendSupportMessage(const std::string& raw_text,
   const auto message = nlohmann::json{{"type", "support_message"},
                                       {"text", item.text},
                                       {"name", item.author},
+                                      {"company", company},
+                                      {"phone", phone},
                                       {"client_id", item.client_id}}
                            .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
   if (!SendSupportSignal(message)) {
@@ -8405,6 +8438,8 @@ void GuiApplication::SyncSupportChat() {
   if (!support_state_loaded_) {
     LoadSupportChatState();
     main->set_support_name(UiText(support_name_));
+    main->set_support_company(UiText(support_company_));
+    main->set_support_phone(UiText(support_phone_));
   }
 
   auto parse = [](const nlohmann::json& value) -> std::optional<SupportChatItem> {
@@ -8475,7 +8510,11 @@ void GuiApplication::SyncSupportChat() {
         support_model_dirty_ = true;
       } else if (type == "support_cleared") {
         support_items_.clear();
-        support_status_.clear();
+        // custom: the team closed the request; the next message opens a new one.
+        if (event.value("reason", std::string()) == "closed")
+          support_status_ = SupportText("closed");
+        else
+          support_status_.clear();
         support_model_dirty_ = true;
       }
     } catch (const std::exception&) {
@@ -8583,6 +8622,8 @@ void GuiApplication::SyncSupportChat() {
   main->set_support_intro(UiText(SupportText("intro")));
   main->set_support_empty(UiText(SupportText("empty")));
   main->set_support_name_placeholder(UiText(SupportText("name")));
+  main->set_support_company_placeholder(UiText(SupportText("company")));
+  main->set_support_phone_placeholder(UiText(SupportText("phone")));
   main->set_support_message_placeholder(UiText(SupportText("message")));
   main->set_support_send_label(UiText(SupportText("send")));
   main->set_support_close_label(UiText(SupportText("close")));

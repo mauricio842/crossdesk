@@ -163,6 +163,8 @@ private:
   bool support_was_open_ = false;
   int support_language_ = -2;
   std::string support_name_;
+  std::string support_company_;  // optional, remembered like the name
+  std::string support_phone_;
   std::string support_status_;
   void SyncPlatformDialogs();
   void SyncStreamWindows();
