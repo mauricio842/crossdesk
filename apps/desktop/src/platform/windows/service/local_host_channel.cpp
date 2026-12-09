@@ -1,5 +1,6 @@
 #include "local_host_channel.h"
 
+#include <aclapi.h>
 #include <sddl.h>
 #include <wtsapi32.h>
 
@@ -55,6 +56,20 @@ bool LocalHostChannel::Authenticate(HANDLE pipe, std::string& reason) const {
   if (!ProcessIdToSessionId(pid, &session)) return false;
   // custom: the support relay serves user sessions other than the host's.
   if (support_ ? session == 0 : session != session_) return false;
+  if (support_ && !server_) {
+    // custom: a non-elevated GUI cannot open the SYSTEM host process, so the
+    // relay is verified by the pipe's owner instead. The host creates it with
+    // owner SYSTEM (see Run), which an ordinary user cannot assign.
+    reason = "support pipe is not owned by SYSTEM";
+    PSID owner = nullptr;
+    PSECURITY_DESCRIPTOR descriptor = nullptr;
+    if (GetSecurityInfo(pipe, SE_KERNEL_OBJECT, OWNER_SECURITY_INFORMATION, &owner,
+                        nullptr, nullptr, nullptr, &descriptor) != ERROR_SUCCESS)
+      return false;
+    const bool system = owner && IsWellKnownSid(owner, WinLocalSystemSid);
+    LocalFree(descriptor);
+    return system;
+  }
   Handle process{OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid)};
   const auto expected = ImagePath(GetCurrentProcess());
   reason = "pipe peer executable does not match this installation";
@@ -155,7 +170,7 @@ void LocalHostChannel::Run() {
     if (server_) {
       PSECURITY_DESCRIPTOR descriptor = nullptr;
       if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
-              support_ ? L"D:P(A;;GA;;;SY)(A;;GRGW;;;IU)" : L"D:P(A;;GA;;;SY)(A;;GA;;;BA)",
+              support_ ? L"O:SYD:P(A;;GA;;;SY)(A;;GRGW;;;IU)" : L"D:P(A;;GA;;;SY)(A;;GA;;;BA)",
               SDDL_REVISION_1,
               &descriptor, nullptr)) return;
       SECURITY_ATTRIBUTES security{sizeof(security), descriptor, FALSE};
@@ -197,6 +212,10 @@ void LocalHostChannel::Run() {
       if (auth_error != last_auth_error)
         LOG_WARN("Local host channel authentication rejected: {}", auth_error);
       last_auth_error = auth_error;
+      // custom: release the single pipe instance before backing off.
+      if (server_) DisconnectNamedPipe(pipe.value);
+      CloseHandle(pipe.value);
+      pipe.value = INVALID_HANDLE_VALUE;
       WaitForSingleObject(stop_, 250);
       continue;
     }

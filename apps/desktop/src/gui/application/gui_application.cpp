@@ -2900,7 +2900,12 @@ void GuiApplication::Tick() {
         }
         return false;
       })) {
-    LOG_WARN("Could not install the fullscreen shortcut for window keyboard input");
+    // custom: this fails on every tick in some sessions (Remote Desktop);
+    // warn once instead of filling the log 60 times per second.
+    static bool warned = false;
+    if (!warned)
+      LOG_WARN("Could not install the fullscreen shortcut for window keyboard input");
+    warned = true;
   }  // Retry a transient native-window creation failure.
     if (ui_->session_end.Ending()) exit_ = true;
   }
@@ -8216,7 +8221,10 @@ bool GuiApplication::SendSupportSignal(const std::string& message) {
   if (SupportRelayActive())
     return support_channel_->Send({{"op", "signal"}, {"message", message}});
 #endif
-  return peer_ && PeerSendSignalMessage(peer_, message.data(), message.size()) == 0;
+  // custom: an unsigned peer (e.g. a Remote Desktop GUI whose relay is down)
+  // would accept the message and never deliver it; report offline instead.
+  return peer_ && signal_connected_ &&
+         PeerSendSignalMessage(peer_, message.data(), message.size()) == 0;
 }
 
 void GuiApplication::SendSupportMessage(const std::string& raw_text,
@@ -8474,7 +8482,10 @@ void GuiApplication::SyncSupportChat() {
       try {
         const auto op = message.value("op", std::string());
         if (op == "attached") {
+          LOG_INFO("Support relay attached to the background host");
           support_was_connected_ = false;  // ask for the history again
+        } else if (op == "detached") {
+          LOG_INFO("Support relay detached from the background host");
         } else if (op == "signal" && SupportRelayActive()) {
           const auto signal = nlohmann::json::parse(
               message.at("message").get<std::string>(), nullptr, false);

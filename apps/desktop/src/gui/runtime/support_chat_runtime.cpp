@@ -3,6 +3,8 @@
 // UI tick (GuiApplication::SyncSupportChat) applies them.
 #include "runtime/gui_runtime.h"
 
+#include "rd_log.h"
+
 namespace crossdesk {
 
 void GuiRuntime::QueueSupportMessage(const nlohmann::json& message) {
@@ -25,8 +27,10 @@ void GuiRuntime::TickSupportChannel() {
       if (!request.is_object() || !request.contains("type")) continue;
       const auto& type = request["type"];
       if (type == "support_message" || type == "support_history" ||
-          type == "support_image")
-        MiniRtcSendSignalMessage(peer_, text.data(), text.size());
+          type == "support_image") {
+        if (MiniRtcSendSignalMessage(peer_, text.data(), text.size()) != 0)
+          LOG_WARN("Could not forward a relayed support request");
+      }
     } catch (const std::exception&) {
       // Malformed local input is ignored.
     }
