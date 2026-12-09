@@ -199,7 +199,7 @@ void Paint(HWND window, Overlay* o) {
         SetBkMode(buffer, OPAQUE);
         SetBkColor(buffer, RGB(0, 120, 215));
         SetTextColor(buffer, RGB(255, 255, 255));
-        TextOutW(buffer, r.left, std::min(r.bottom + 4, o->h - 20), size,
+        TextOutW(buffer, r.left, std::min<int>(r.bottom + 4, o->h - 20), size,
                  static_cast<int>(wcslen(size)));
       }
     }
