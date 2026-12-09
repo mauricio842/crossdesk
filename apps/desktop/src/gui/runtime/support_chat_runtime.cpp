@@ -22,7 +22,9 @@ void GuiRuntime::TickSupportChannel() {
     try {
       if (message.value("op", std::string()) != "signal" || !peer_) continue;
       const auto text = message.at("message").get<std::string>();
-      if (text.size() > 16384) continue;
+      // Screenshot parts carry 48000 base64 characters; the server accepts
+      // signaling messages of up to 64 KB.
+      if (text.size() > 64 * 1024) continue;
       const auto request = nlohmann::json::parse(text, nullptr, false);
       if (!request.is_object() || !request.contains("type")) continue;
       const auto& type = request["type"];
