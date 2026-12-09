@@ -145,8 +145,10 @@ int Coordinate(const fs::path& job) {
       }
       exited = true;
 #ifdef _WIN32
-      // This relocated copy is held read-only across UAC and installation.
-      const int code = RunElevated(ExecutablePath(), job);
+      // custom: the CrossDesk service installs without a UAC prompt. Only when
+      // it is missing or too old does this relocated copy ask for elevation.
+      int code = RunViaService(job);
+      if (code < 0) code = RunElevated(ExecutablePath(), job);
 #else
       // Hold the initiating user's launch guards through the result receipt, even
       // after the privileged installer exits and releases the machine-wide lock.

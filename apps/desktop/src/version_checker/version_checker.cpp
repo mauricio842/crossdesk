@@ -106,11 +106,17 @@ void ConfigureLinuxCaCerts(httplib::Client* cli) {
 
 }  // namespace
 
-// custom: this build points to a self-hosted server. Do not query the
-// upstream version feed, which would offer the official build (default server
-// api.crossdesk.cn) as an "update". Set to 0 to restore upstream behaviour.
+// custom: this build points to a self-hosted server. Never query the upstream
+// version feed, which would offer the official build (default server
+// api.crossdesk.cn) as an "update". The installed Windows build reads the
+// signed feed at cd.techbench.net/updates/version.json instead; other
+// platforms and the portable build stay on manual updates for now.
 #ifndef CROSSDESK_DISABLE_UPDATE_CHECK
+#if defined(_WIN32) && !CROSSDESK_PORTABLE
+#define CROSSDESK_DISABLE_UPDATE_CHECK 0
+#else
 #define CROSSDESK_DISABLE_UPDATE_CHECK 1
+#endif
 #endif
 
 std::optional<VersionInfo> CheckUpdate() {
@@ -118,19 +124,22 @@ std::optional<VersionInfo> CheckUpdate() {
   LOG_INFO("Update check disabled in this custom build");
   return std::nullopt;
 #else
-  httplib::Client cli("https://version.crossdesk.cn");
+  httplib::Client cli(updater::UpdateOrigin());
 
   cli.set_connection_timeout(5);
   cli.set_read_timeout(5);
   cli.set_write_timeout(5);
   cli.set_max_timeout(15000);
-  cli.set_follow_location(true);
+  cli.set_follow_location(false);
 
 #if defined(CPPHTTPLIB_OPENSSL_SUPPORT) && defined(__linux__)
   ConfigureLinuxCaCerts(&cli);
 #endif
 
-  auto res = cli.Get("/version.json");
+  httplib::Headers headers;
+  if (!updater::UpdateToken().empty())
+    headers.emplace(updater::UpdateTokenHeader(), updater::UpdateToken());
+  auto res = cli.Get(updater::UpdatePath("version.json"), headers);
   if (res) {
     if (res->status == 200) {
       try {
@@ -166,7 +175,7 @@ std::optional<VersionInfo> CheckUpdate() {
           info->download_url = updater::DownloadUrl(manifest.dump(), platform, info->version);
 #endif
 #if !CROSSDESK_PORTABLE
-          if (updater::DownloadUrl(manifest.dump(), platform, info->version) != "https://crossdesk.cn")
+          if (updater::DownloadUrl(manifest.dump(), platform, info->version) != "https://cd.techbench.net")
             info->update_envelope = updater::SignedDownload(manifest.dump(), platform);
 #endif
 #endif

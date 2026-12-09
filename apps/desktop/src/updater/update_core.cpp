@@ -18,11 +18,17 @@
 #ifndef CROSSDESK_VERSION
 #define CROSSDESK_VERSION "0.0.0"
 #endif
+#ifndef CROSSDESK_UPDATE_TOKEN
+#define CROSSDESK_UPDATE_TOKEN ""
+#endif
 
 namespace crossdesk::updater {
 namespace {
 constexpr std::uint64_t kMaxPackageSize = 2ULL * 1024 * 1024 * 1024;
-constexpr const char* kDownloadOrigin = "https://downloads.crossdesk.cn";
+// custom: releases are published on the self-hosted server, under /updates/.
+// Caddy only serves that folder to clients that send the update key header.
+constexpr const char* kDownloadOrigin = "https://cd.techbench.net";
+constexpr const char* kDownloadPath = "/updates/";
 
 std::string Hex(const unsigned char* data, std::size_t length) {
   constexpr char digits[] = "0123456789abcdef";
@@ -66,6 +72,10 @@ std::string ExpectedFilename(const std::string& platform, const std::string& ver
 }  // namespace
 
 std::string PublicKey() { return CROSSDESK_UPDATE_PUBLIC_KEY; }
+std::string UpdateOrigin() { return kDownloadOrigin; }
+std::string UpdatePath(const std::string& name) { return std::string(kDownloadPath) + name; }
+std::string UpdateTokenHeader() { return "X-CrossDesk-Update-Key"; }
+std::string UpdateToken() { return CROSSDESK_UPDATE_TOKEN; }
 std::string BuildVersion() { return CROSSDESK_VERSION; }
 std::string PathUtf8(const fs::path& path) { return path.u8string(); }
 
@@ -100,7 +110,7 @@ Artifact VerifyEnvelope(const std::string& envelope, const std::string& public_k
     throw std::runtime_error("Update platform/version does not match this installation");
   if (!artifact.size || artifact.size > kMaxPackageSize ||
       artifact.filename != ExpectedFilename(platform, artifact.version) ||
-      artifact.url != std::string(kDownloadOrigin) + "/" + artifact.filename)
+      artifact.url != std::string(kDownloadOrigin) + kDownloadPath + artifact.filename)
     throw std::runtime_error("Invalid update package metadata");
   Unhex(artifact.sha256, 32);
   return artifact;
@@ -143,11 +153,11 @@ std::string DownloadUrl(const std::string& manifest, const std::string& platform
   try {
     const auto download = nlohmann::json::parse(manifest).at("downloads").at(platform);
     const auto filename = ExpectedFilename(platform, version);
-    const auto url = std::string(kDownloadOrigin) + "/" + filename;
+    const auto url = std::string(kDownloadOrigin) + kDownloadPath + filename;
     if (download.at("version") == version && download.at("filename") == filename &&
         download.at("url") == url) return url;
   } catch (const std::exception&) {}
-  return "https://crossdesk.cn";
+  return "https://cd.techbench.net";
 }
 
 std::string SignedDownload(const std::string& manifest, const std::string& platform) {
@@ -200,7 +210,9 @@ void DownloadPackage(const Artifact& artifact, const fs::path& destination,
   std::ofstream file(destination, std::ios::binary | std::ios::trunc);
   if (!file) throw std::runtime_error("Cannot create update download");
   std::uint64_t received = 0;
-  const auto response = client.Get(("/" + artifact.filename).c_str(),
+  httplib::Headers request_headers;
+  if (!UpdateToken().empty()) request_headers.emplace(UpdateTokenHeader(), UpdateToken());
+  const auto response = client.Get(UpdatePath(artifact.filename), request_headers,
       [&](const httplib::Response& headers) {
         return headers.status == 200 && !cancel.load();
       },

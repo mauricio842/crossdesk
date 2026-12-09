@@ -31,6 +31,11 @@ Artifact VerifyEnvelope(const std::string& envelope, const std::string& public_k
                         const std::string& platform,
                         const std::string& current_version);
 std::string PublicKey();
+// custom: self-hosted release feed (cd.techbench.net/updates/) and its access key.
+std::string UpdateOrigin();
+std::string UpdatePath(const std::string& name);
+std::string UpdateTokenHeader();
+std::string UpdateToken();
 std::string BuildVersion();
 std::string PlatformKey(const fs::path& executable, bool portable = false);
 std::string DownloadUrl(const std::string& manifest, const std::string& platform,

@@ -21,6 +21,11 @@ void Launch(const fs::path& executable, const std::vector<std::string>& argument
 int Run(const fs::path& executable, const std::vector<std::string>& arguments,
         bool elevate = false);
 int RunElevated(const fs::path& executable, const fs::path& job);
+// custom: asks the CrossDesk service (SYSTEM) to run the installed helper's
+// --install step for this job, so no UAC prompt is needed. Returns the helper's
+// exit code, or -1 when the service is not available (the caller then falls
+// back to RunElevated).
+int RunViaService(const fs::path& job);
 void WaitForApplicationExit(const fs::path& application);
 void InstallPackage(const fs::path& package, const fs::path& application);
 std::vector<std::string> RestartArguments();

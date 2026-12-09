@@ -163,6 +163,11 @@ installApp:
 SectionEnd
 
 Section -AdditionalIcons
+    ; custom: a silent update may run as SYSTEM (CrossDesk service). Keep the
+    ; user's existing shortcuts instead of creating them in SYSTEM's profile.
+    ${If} $UpdateMode = 1
+        Return
+    ${EndIf}
     ; Desktop shortcut
     CreateShortCut "$DESKTOP\${PRODUCT_NAME}.lnk" "$INSTDIR\CrossDesk.exe" "" "$INSTDIR\CrossDesk.exe"
 

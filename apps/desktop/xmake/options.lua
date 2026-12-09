@@ -4,6 +4,12 @@ function setup_options_and_dependencies(enable_dependencies)
         set_description("Ed25519 public key (64 lowercase hex characters); empty disables automatic installation")
     option_end()
 
+    -- custom: key sent in the X-CrossDesk-Update-Key header to cd.techbench.net/updates/
+    option("CROSSDESK_UPDATE_TOKEN")
+        set_showmenu(true)
+        set_description("Access key for the self-hosted update feed")
+    option_end()
+
     option("CROSSDESK_VERSION")
         set_default("1.7.8")
         set_showmenu(true)

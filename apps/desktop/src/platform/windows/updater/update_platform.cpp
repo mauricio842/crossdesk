@@ -7,6 +7,8 @@
 #include <aclapi.h>
 #include <tlhelp32.h>
 
+#include <nlohmann/json.hpp>
+
 #include <algorithm>
 #include <chrono>
 #include <cwctype>
@@ -219,6 +221,37 @@ int RunElevated(const fs::path& executable, const fs::path& job) {
   return Run(executable, {"--install", job.u8string()}, true);
 }
 
+int RunViaService(const fs::path& job) {
+  // The service validates nothing from this request except that the path is a
+  // directory: the SYSTEM helper re-verifies the signed envelope, copies the
+  // package to private storage and checks its SHA-256 before installing.
+  const std::string request = "update-install " + job.u8string();
+  char reply[1024] = {0};
+  DWORD read = 0;
+  if (!CallNamedPipeW(L"\.pipeCrossDeskService", const_cast<char*>(request.data()),
+          static_cast<DWORD>(request.size()), reply, sizeof(reply) - 1, &read, 5000))
+    return -1;
+  HANDLE process = nullptr;
+  try {
+    const auto json = nlohmann::json::parse(std::string(reply, read));
+    if (!json.value("ok", false)) {
+      const auto error = json.value("error", std::string("unknown"));
+      // An older service does not know the command: use the UAC path.
+      if (error == "unknown_command" || error == "unsupported_command") return -1;
+      throw std::runtime_error("CrossDesk service refused the update: " + error);
+    }
+    process = reinterpret_cast<HANDLE>(
+        static_cast<std::uintptr_t>(json.at("process").get<std::uint64_t>()));
+  } catch (const nlohmann::json::exception&) { return -1; }
+  if (!process) return -1;
+  // The service duplicated the helper's handle into this process.
+  const DWORD wait = WaitForSingleObject(process, 30 * 60 * 1000);
+  DWORD code = 1;
+  if (wait != WAIT_OBJECT_0 || !GetExitCodeProcess(process, &code)) code = 1;
+  CloseHandle(process);
+  return static_cast<int>(code);
+}
+
 void WaitForApplicationExit(const fs::path& application) {
   StopService();
   const auto expected = Normalized(application);
@@ -242,6 +275,28 @@ void WaitForApplicationExit(const fs::path& application) {
     } while (Process32NextW(snapshot, &entry));
     CloseHandle(snapshot);
     if (!running) return;
+    // custom: when the service runs the install, CrossDesk windows of other
+    // users (e.g. RDP sessions) cannot be asked to close. After a grace
+    // period, end the remaining copies of this exact installation.
+    if (std::chrono::steady_clock::now() > deadline - std::chrono::seconds(25)) {
+      HANDLE kill_snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+      if (kill_snapshot != INVALID_HANDLE_VALUE) {
+        PROCESSENTRY32W item{sizeof(item)};
+        if (Process32FirstW(kill_snapshot, &item)) do {
+          if (_wcsicmp(item.szExeFile, application.filename().c_str()) != 0) continue;
+          HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE,
+                                       FALSE, item.th32ProcessID);
+          if (!process) continue;
+          wchar_t image[32768];
+          DWORD size = 32768;
+          if (QueryFullProcessImageNameW(process, 0, image, &size) &&
+              Normalized(fs::path(std::wstring(image, size))) == expected)
+            TerminateProcess(process, ERROR_PROCESS_ABORTED);
+          CloseHandle(process);
+        } while (Process32NextW(kill_snapshot, &item));
+        CloseHandle(kill_snapshot);
+      }
+    }
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
   } while (std::chrono::steady_clock::now() < deadline);
   throw std::runtime_error("CrossDesk is still running in this or another session");

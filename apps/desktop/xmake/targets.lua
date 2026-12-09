@@ -631,12 +631,17 @@ function setup_targets()
         add_includedirs("apps/desktop/src", {public = true})
         local update_key = get_config("CROSSDESK_UPDATE_PUBLIC_KEY") or
             os.getenv("CROSSDESK_UPDATE_PUBLIC_KEY") or ""
+        local update_token = get_config("CROSSDESK_UPDATE_TOKEN") or
+            os.getenv("CROSSDESK_UPDATE_TOKEN") or ""
         on_load(function ()
             assert(update_key == "" or (#update_key == 64 and update_key:match("^[0-9a-f]+$")),
                 "CROSSDESK_UPDATE_PUBLIC_KEY must be a 32-byte lowercase hex Ed25519 public key")
+            assert(update_token == "" or update_token:match("^[A-Za-z0-9_%-]+$"),
+                "CROSSDESK_UPDATE_TOKEN may only contain letters, digits, '-' and '_'")
         end)
         add_files("apps/desktop/src/updater/update_core.cpp",
-            {defines = {version_define, "CROSSDESK_UPDATE_PUBLIC_KEY=\"" .. update_key .. "\""}})
+            {defines = {version_define, "CROSSDESK_UPDATE_PUBLIC_KEY=\"" .. update_key .. "\"",
+                        "CROSSDESK_UPDATE_TOKEN=\"" .. update_token .. "\""}})
         if is_os("windows") then
             add_files("apps/desktop/src/platform/windows/updater/*.cpp")
             add_syslinks("Advapi32", "Shell32", "Ole32", {public = true})

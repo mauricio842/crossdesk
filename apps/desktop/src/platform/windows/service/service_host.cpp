@@ -2266,9 +2266,94 @@ void CrossDeskServiceHost::RecordSessionEvent(DWORD event_type,
   WakeSessionState();
 }
 
+namespace {
+// custom: installs a signed CrossDesk update for a user without a UAC prompt.
+// The caller only chooses its job directory. The installed helper, running as
+// SYSTEM, re-verifies the Ed25519 envelope against the compiled public key,
+// refuses anything that is not a newer version for this installation, copies
+// the package into private storage and checks its SHA-256 before running it.
+constexpr char kUpdateInstallCommandPrefix[] = "update-install ";
+std::mutex g_update_install_mutex;
+HANDLE g_update_install_process = nullptr;
+
+std::string StartUpdateInstall(const std::string& job_utf8, HANDLE client_pipe) {
+  std::lock_guard<std::mutex> lock(g_update_install_mutex);
+  if (g_update_install_process) {
+    if (WaitForSingleObject(g_update_install_process, 0) == WAIT_TIMEOUT)
+      return BuildErrorJson("update_already_running");
+    CloseHandle(g_update_install_process);
+    g_update_install_process = nullptr;
+  }
+  std::wstring job = Utf8ToWide(job_utf8);
+  while (!job.empty() && (job.back() == L'\\' || job.back() == L'/')) job.pop_back();
+  if (job.size() < 4 || job.size() > 1024 || job.find(L'"') != std::wstring::npos ||
+      job[1] != L':')
+    return BuildErrorJson("invalid_update_job");
+  const DWORD attributes = GetFileAttributesW(job.c_str());
+  if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY) ||
+      (attributes & FILE_ATTRIBUTE_REPARSE_POINT))
+    return BuildErrorJson("invalid_update_job");
+
+  wchar_t module[32768];
+  const DWORD module_size = GetModuleFileNameW(nullptr, module, 32768);
+  if (!module_size || module_size >= 32768) return BuildErrorJson("update_helper_missing");
+  const std::filesystem::path install_dir = std::filesystem::path(module).parent_path();
+  const auto helper = install_dir / L"crossdesk_updater.exe";
+  // Run a copy so the installer can replace the original. The folder inherits
+  // the installation's ACL (only administrators and SYSTEM can write).
+  const auto copy_dir = install_dir / L"update-helper";
+  std::error_code ignored;
+  std::filesystem::remove_all(copy_dir, ignored);
+  if (!CreateDirectoryW(copy_dir.c_str(), nullptr) && GetLastError() != ERROR_ALREADY_EXISTS)
+    return BuildErrorJson("update_helper_copy_failed", GetLastError());
+  const auto copy = copy_dir / (L"crossdesk_updater-" + std::to_wstring(GetTickCount64()) + L".exe");
+  if (!CopyFileW(helper.c_str(), copy.c_str(), FALSE))
+    return BuildErrorJson("update_helper_copy_failed", GetLastError());
+
+  ULONG client_pid = 0;
+  if (!GetNamedPipeClientProcessId(client_pipe, &client_pid) || !client_pid)
+    return BuildErrorJson("update_client_unknown", GetLastError());
+  HANDLE client = OpenProcess(PROCESS_DUP_HANDLE, FALSE, client_pid);
+  if (!client) return BuildErrorJson("update_client_unknown", GetLastError());
+
+  std::wstring command_line = L"\"" + copy.wstring() + L"\" --install \"" + job + L"\"";
+  STARTUPINFOW startup{sizeof(startup)};
+  PROCESS_INFORMATION process{};
+  if (!CreateProcessW(copy.c_str(), command_line.data(), nullptr, nullptr, FALSE,
+                      CREATE_NO_WINDOW | CREATE_SUSPENDED, nullptr, copy_dir.c_str(),
+                      &startup, &process)) {
+    const DWORD error = GetLastError();
+    CloseHandle(client);
+    return BuildErrorJson("update_helper_start_failed", error);
+  }
+  HANDLE duplicated = nullptr;
+  if (!DuplicateHandle(GetCurrentProcess(), process.hProcess, client, &duplicated,
+                       SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, 0)) {
+    const DWORD error = GetLastError();
+    TerminateProcess(process.hProcess, ERROR_PROCESS_ABORTED);
+    CloseHandle(process.hThread);
+    CloseHandle(process.hProcess);
+    CloseHandle(client);
+    return BuildErrorJson("update_handle_failed", error);
+  }
+  CloseHandle(client);
+  ResumeThread(process.hThread);
+  CloseHandle(process.hThread);
+  g_update_install_process = process.hProcess;
+  LOG_INFO("Update install started for client pid={}, helper pid={}", client_pid,
+           process.dwProcessId);
+  return Json{{"ok", true},
+              {"process", static_cast<uint64_t>(reinterpret_cast<uintptr_t>(duplicated))}}
+      .dump();
+}
+}  // namespace
+
 std::string CrossDeskServiceHost::HandleIpcCommand(const std::string& command,
                                                  DWORD client_session_id,
                                                  HANDLE client_pipe) {
+  if (command.rfind(kUpdateInstallCommandPrefix, 0) == 0)
+    return StartUpdateInstall(command.substr(sizeof(kUpdateInstallCommandPrefix) - 1),
+                              client_pipe);
   // Password text is case/whitespace sensitive. Parse before normalizing the
   // legacy command verbs, and never accept the caller's desktop selection.
   if (command.rfind(kSecureTextInputCommandPrefix, 0) == 0) {
