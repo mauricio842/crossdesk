@@ -33,8 +33,20 @@ jobs:
             runner: ubuntu-24.04-arm
     container:
       image: crossdesk/ubuntu20.04:buildenv-cuda12.6.3-gcc10-cmake3.31.6-pipewire0.3.48-xmake3.0.9-rust1.92.0
-      options: --user root
+      # Private-repo runners have small disks; mount the host to free space.
+      options: --user root -v /:/host
     steps:
+      - name: Free runner disk space
+        shell: bash
+        run: |
+          df -h /host || true
+          for d in usr/share/dotnet usr/local/lib/android opt/ghc usr/local/.ghcup \
+                   opt/hostedtoolcache/CodeQL usr/local/share/boost usr/share/swift \
+                   usr/local/lib/node_modules opt/microsoft opt/google usr/lib/jvm; do
+            rm -rf "/host/$d" || true
+          done
+          df -h /host || true
+
       - name: Checkout code
         uses: actions/checkout@v5
         with:
@@ -96,7 +108,11 @@ jobs:
         run: |
           xmake f -v --CROSSDESK_VERSION=${VERSION_NUM} --USE_CUDA=true --USE_WAYLAND=true \
             --cc=gcc-10 --cxx=g++-10 --root -y
-          xmake b -vy --root crossdesk
+          ( while true; do
+              echo "[res] $(date -u +%T) disk=$(df -h / | awk 'NR==2{print $4" free"}') mem=$(free -m | awk '/Mem/{print $3"/"$2"MB"}')"
+              sleep 30
+            done ) &
+          xmake b -vy -j2 --root crossdesk
 
       - name: Package
         shell: bash
