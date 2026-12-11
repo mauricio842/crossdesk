@@ -203,12 +203,12 @@ component ControlBarButton inherits Rectangle {
         Image {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
-            // TechBench mark: 100 x 96 px of the 128 px app icon.
+            // TechBench mark: 76 x 72 px inside the 128 px app icon tile.
             width: 21px * root.logo-scale;
-            height: self.width * 96 / 100;
+            height: self.width * 72 / 76;
             source: @image-url("../../../resources/linux/crossdesk_128x128.png");
-            source-clip-x: 14; source-clip-y: 16;
-            source-clip-width: 100; source-clip-height: 96;
+            source-clip-x: 26; source-clip-y: 28;
+            source-clip-width: 76; source-clip-height: 72;
             image-fit: contain;
         }
     }

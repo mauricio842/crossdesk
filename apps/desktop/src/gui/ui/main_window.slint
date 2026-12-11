@@ -575,7 +575,7 @@ export component MainWindow inherits Window {
     out property <length> minimum-window-width: root.gallery-mode ? 640px : 840px;
     private property <length> sidebar-width: root.gallery-mode ? 0px : 200px;
     out property <length> minimum-window-height:
-        (root.gallery-mode ? 448px : 472px + config-notice.height) + root.titlebar-height;
+        (root.gallery-mode ? 448px : 586px + config-notice.height) + root.titlebar-height;
     private property <length> wayland-corner-radius: 12px;
     in property <[ControllerEntry]> controllers;
     in-out property <int> selected-controller: 0;
@@ -1013,6 +1013,7 @@ export component MainWindow inherits Window {
     // TechBench: favorites are a regular device group shared with DeskHub.
     callback recent-toggle-favorite(string);
     callback recent-favorites-filter-toggled();
+    in property <[RecentConnection]> favorite-connections;
     in property <bool> recent-favorites-only: false;
     callback save-settings() -> bool;
     callback cancel-settings;
@@ -1548,14 +1549,10 @@ export component MainWindow inherits Window {
             background: #0f1b2d;
             z: 7;
             TouchArea {}
-            Rectangle {
+            Image {
                 x: 16px; y: 18px; width: 36px; height: 36px;
-                border-radius: 8px; background: white;
-                Image {
-                    x: 6px; y: 6px; width: 24px; height: 24px;
-                    source: @image-url("../../../resources/linux/crossdesk_128x128.png");
-                    image-fit: contain;
-                }
+                source: @image-url("../../../resources/linux/crossdesk_128x128.png");
+                image-fit: contain;
             }
             Text { x: 62px; y: 18px; height: 19px; text: "CrossDesk"; color: white; font-size: 15px; font-weight: 600; vertical-alignment: center; }
             Text { x: 62px; y: 37px; height: 16px; text: "by TechBench"; color: #b8c4d4; font-size: 11px; vertical-alignment: center; }
@@ -2064,6 +2061,95 @@ export component MainWindow inherits Window {
             }
         }
 
+        // TechBench: favorites pinned below the recent devices.
+        favorites-panel := Rectangle {
+            visible: !root.lan-mode;
+            x: 0px; y: 446px; width: parent.width; height: 104px;
+            Text {
+                x: 20px; y: 0px; height: 26px;
+                text: FontAwesomeIcons.star; font-family: "Font Awesome 6 Free"; font-weight: 900;
+                font-size: 13px; color: #f5b301; vertical-alignment: center;
+            }
+            Text {
+                x: 40px; y: 0px; height: 26px;
+                text: "Favorites"; font-size: 15px; font-weight: 600;
+                color: WorkbenchStyle.text; vertical-alignment: center;
+            }
+            FlatSurface {
+                x: 20px; y: 32px; width: parent.width - 40px; height: 68px;
+                background: #f5f7fb; outline-color: UiSurface.edge;
+                border-radius: UiRadius.surface; clip: true;
+                if root.favorite-connections.length == 0: Text {
+                    x: 16px; width: parent.width - 32px; height: parent.height;
+                    text: "No favorites yet. Tap the star on a recent device to pin it here.";
+                    color: WorkbenchStyle.muted; font-size: 12px;
+                    vertical-alignment: center; overflow: elide;
+                }
+                if root.favorite-connections.length > 0: ScrollView {
+                    x: 6px; y: 6px; width: parent.width - 12px; height: parent.height - 6px;
+                    HorizontalLayout {
+                        padding: 0px; padding-bottom: 6px; spacing: 8px; alignment: start;
+                        for fav in root.favorite-connections: Rectangle {
+                            width: 196px; height: 50px;
+                            FlatSurface {
+                                width: parent.width; height: parent.height;
+                                background: white; border-radius: UiRadius.surface;
+                                outline-color: fav-touch.has-hover ? UiSurface.hover : UiSurface.edge;
+                                animate outline-color { duration: 120ms; }
+                            }
+                            fav-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.copy-feedback = CopyFeedback.idle; root.recent-connect(fav.remote-id); }
+                            }
+                            Text {
+                                x: 6px; y: 13px; width: 22px; height: 24px;
+                                text: FontAwesomeIcons.star; font-family: "Font Awesome 6 Free"; font-weight: 900;
+                                font-size: 12px; color: unstar-touch.has-hover ? #c3c7cd : #f5b301;
+                                horizontal-alignment: center; vertical-alignment: center;
+                            }
+                            unstar-touch := TouchArea {
+                                x: 4px; y: 11px; width: 26px; height: 28px;
+                                mouse-cursor: pointer;
+                                clicked => { root.recent-toggle-favorite(fav.remote-id); }
+                            }
+                            Rectangle {
+                                x: 34px; y: 14px; width: 7px; height: 7px; border-radius: 3.5px;
+                                background: fav.online || fav.connected ? WorkbenchStyle.success : #a0a6b0;
+                            }
+                            Text {
+                                x: 46px; y: 7px; width: parent.width - 86px; height: 20px;
+                                text: fav.display-name; color: WorkbenchStyle.text;
+                                font-size: 13px; font-weight: 600; overflow: elide; vertical-alignment: center;
+                            }
+                            Text {
+                                x: 34px; y: 27px; width: parent.width - 74px; height: 16px;
+                                text: fav.remote-id; color: WorkbenchStyle.muted;
+                                font-size: 11px; overflow: elide; vertical-alignment: center;
+                            }
+                            WorkbenchButton {
+                                x: parent.width - self.width - 8px; y: (parent.height - self.height) / 2;
+                                width: 28px; height: 28px;
+                                soft: true;
+                                primary: !fav.connected;
+                                destructive: fav.connected;
+                                icon: fav.connected ? FontAwesomeIcons.xmark : FontAwesomeIcons.arrow-right-long;
+                                tooltip: fav.connected ? GalleryStrings.texts[96] : UiStrings.connect;
+                                tooltip-above: true;
+                                clicked => {
+                                    root.copy-feedback = CopyFeedback.idle;
+                                    if fav.connected {
+                                        root.disconnect-remote-id = fav.remote-id;
+                                        root.disconnect-device-name = fav.display-name;
+                                        root.disconnect-open = true;
+                                    } else { root.recent-connect(fav.remote-id); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // Recent connections: previews, presence badges, and separate primary/overflow actions.
         recent-panel := TouchArea {
             y: 260px;
@@ -2102,7 +2188,7 @@ export component MainWindow inherits Window {
                 toggled(incoming) => { root.select-history-direction(incoming); }
             }
             favorites-filter := WorkbenchButton {
-                visible: !root.lan-mode && !root.recent-incoming;
+                visible: false;
                 x: recent-group-filter.x - self.width - 8px; y: 0px;
                 width: 32px; height: 32px;
                 icon: FontAwesomeIcons.star;

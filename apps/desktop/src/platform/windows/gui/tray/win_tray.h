@@ -33,6 +33,10 @@ class WinTray {
   bool MinimizeToTray();
   void RemoveTrayIcon();
   bool HandleTrayMessage(MSG* msg);
+  // custom: optional "Support" entry in the tray menu.
+  void SetOpenSupport(std::function<void()> open_support) {
+    open_support_ = std::move(open_support);
+  }
 
  private:
   bool EnsureTrayIcon();
@@ -45,6 +49,7 @@ class WinTray {
   std::function<void()> hide_window_;
   std::function<void()> open_settings_;
   std::function<void()> exit_app_;
+  std::function<void()> open_support_;
   WinTrayIconHost icon_host_;
 };
 }  // namespace crossdesk

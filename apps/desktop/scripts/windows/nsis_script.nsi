@@ -108,6 +108,9 @@ installApp:
     ; Main application executable path
     File /oname=CrossDesk.exe "..\..\..\..\build\windows\x64\release\crossdesk.exe"
     File "..\..\..\..\build\windows\x64\release\crossdesk_updater.exe"
+    ; custom: shortcut icon under a new name so Windows does not reuse the
+    ; cached icon of an older CrossDesk.exe.
+    File /oname=TechBenchIcon.ico "${__FILEDIR__}\..\..\resources\windows\crossdesk.ico"
     ; Bundle service-side binaries required by the Windows service flow
     File "..\..\..\..\build\windows\x64\release\crossdesk_service.exe"
     File "..\..\..\..\build\windows\x64\release\crossdesk_session_helper.exe"
@@ -169,10 +172,17 @@ Section -AdditionalIcons
         Return
     ${EndIf}
     ; Desktop shortcut
-    CreateShortCut "$DESKTOP\${PRODUCT_NAME}.lnk" "$INSTDIR\CrossDesk.exe" "" "$INSTDIR\CrossDesk.exe"
+    CreateShortCut "$DESKTOP\${PRODUCT_NAME}.lnk" "$INSTDIR\CrossDesk.exe" "" "$INSTDIR\TechBenchIcon.ico"
 
     ; Start menu shortcut
-    CreateShortCut "$SMPROGRAMS\${PRODUCT_NAME}.lnk" "$INSTDIR\CrossDesk.exe" "" "$INSTDIR\CrossDesk.exe"
+    CreateShortCut "$SMPROGRAMS\${PRODUCT_NAME}.lnk" "$INSTDIR\CrossDesk.exe" "" "$INSTDIR\TechBenchIcon.ico"
+SectionEnd
+
+; custom: refresh the shell icon cache (also after silent updates) so the
+; taskbar, Start menu and shortcuts show the current icon.
+Section -RefreshIcons
+    System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+    nsExec::Exec '"$SYSDIR\ie4uinit.exe" -show'
 SectionEnd
 
 Section "Uninstall"

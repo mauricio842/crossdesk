@@ -91,6 +91,7 @@ bool WinTray::HandleTrayMessage(MSG* msg) {
                   localization::GetShowMainWindowLabel(language_index_));
       AppendMenuW(menu, MF_STRING, 1003,
                   localization::GetSettingsLabel(language_index_));
+      if (open_support_) AppendMenuW(menu, MF_STRING, 1004, L"Support");
       AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
       AppendMenuW(menu, MF_STRING, 1001,
                   localization::GetExitProgramLabel(language_index_));
@@ -117,6 +118,8 @@ bool WinTray::HandleTrayMessage(MSG* msg) {
         ShowApplicationWindow();
       } else if (cmd == 1003) {
         OpenSettings();
+      } else if (cmd == 1004 && open_support_) {
+        open_support_();
       }
       break;
     }

@@ -1203,6 +1203,10 @@ struct GuiApplication::SlintUi {
   bool gallery_previous_mouse_control = false;
   std::shared_ptr<slint::VectorModel<ui::RecentConnection>> recent_model =
       std::make_shared<slint::VectorModel<ui::RecentConnection>>();
+  // TechBench: favorites section below the recent devices.
+  std::shared_ptr<slint::VectorModel<ui::RecentConnection>> favorite_model =
+      std::make_shared<slint::VectorModel<ui::RecentConnection>>();
+  std::string favorite_model_signature;
   struct TransferNotification {
     std::optional<slint::ComponentHandle<ui::FileTransferNotification>> window;
     RemoteSession::FileTransferInfo info;
@@ -1632,6 +1636,7 @@ void GuiApplication::InitializeUi() {
   ui_->main->set_release_note_blocks(ui_->release_note_blocks_model);
   RegisterFontAwesome(ui_->main->window());
   ui_->main->set_recent_connections(ui_->recent_model);
+  ui_->main->set_favorite_connections(ui_->favorite_model);
   LoadHistoryWorkspace();
   ui_->wall->set_gallery_tiles(ui_->gallery_model);
   ui_->wall->set_gallery_selected_devices(ui_->gallery_selected_model);
@@ -1790,6 +1795,11 @@ void GuiApplication::InitializeSystemTray() {
       std::move(show_window), std::move(hide_window),
       std::move(open_settings), std::move(exit_app), LoadSlintTrayIcon(),
       L"CrossDesk", localization_language_index_);
+  ui_->tray->SetOpenSupport([this] {
+    if (!ui_) return;
+    ShowMainWindow();
+    ui_->main->set_support_open(true);
+  });
 #elif defined(__APPLE__)
   ui_->tray = std::make_unique<MacTray>(
       std::move(show_window), std::move(hide_window), std::move(open_settings),
@@ -4037,6 +4047,40 @@ void GuiApplication::SyncMainWindow() {
                       << device_presence_cache_.IsOnline(connection.remote_id)
                       << '\0' << is_connected(connection.remote_id)
                       << '\n';
+  }
+  {
+    // Favorites keep their place even without a history entry.
+    std::vector<ui::RecentConnection> favorites;
+    std::set<std::string> seen;
+    std::ostringstream favorite_signature;
+    for (const auto& member : ui_->gallery.members) {
+      if (member.group != favorites_group || !seen.insert(member.id).second) continue;
+      Thumbnail::RecentConnection source{.remote_id = member.id};
+      for (const auto& [_, connection] : recent_connections_) {
+        if (connection.remote_id == member.id && connection.controller_id.empty() &&
+            connection.lan.address.empty()) {
+          source = connection;
+          break;
+        }
+      }
+      ui::RecentConnection item{};
+      item.remote_id = UiText(member.id);
+      item.host_name = UiText(source.remote_host_name);
+      item.display_name = UiText(settings_.RecentConnectionDisplayName(source));
+      item.platform = UiText(HostPlatformName(source.platform));
+      item.online = device_presence_cache_.IsOnline(member.id);
+      item.connected = is_connected(member.id);
+      item.favorite = true;
+      favorite_signature << member.id << '\0' << std::string(item.display_name) << '\0'
+                         << item.online << item.connected << '\n';
+      favorites.push_back(std::move(item));
+    }
+    std::stable_partition(favorites.begin(), favorites.end(),
+                          [](const ui::RecentConnection& c) { return c.online; });
+    if (ui_->favorite_model_signature != favorite_signature.str()) {
+      ui_->favorite_model_signature = favorite_signature.str();
+      ui_->favorite_model->set_vector(std::move(favorites));
+    }
   }
   const std::string signature = signature_builder.str();
   if (ui_->recent_model_signature == signature) {
