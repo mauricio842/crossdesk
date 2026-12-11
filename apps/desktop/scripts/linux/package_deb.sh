@@ -17,8 +17,11 @@ EXTRA_RECOMMENDATION="${4:-}"
 PKG_NAME="crossdesk"
 VIRTUAL_PACKAGE_NAME="crossdesk-virtual-desktop-xfce"
 APP_NAME="CrossDesk"
-MAINTAINER="Junkun Di <junkun.di@hotmail.com>"
-DESCRIPTION="A simple cross-platform remote desktop client."
+# custom: name shown in app menus; package, binary and paths keep the CrossDesk
+# names so upgrades replace the existing install.
+DISPLAY_NAME="TechBench Remote Support"
+MAINTAINER="TechBench <itgroup@techbench.net>"
+DESCRIPTION="TechBench remote support client, based on CrossDesk (GPL-3.0)."
 ALSA_RUNTIME_DEP="libasound2 | libasound2t64"
 PORTAL_RUNTIME_RECOMMENDS="xdg-desktop-portal, xdg-desktop-portal-gtk | xdg-desktop-portal-kde | xdg-desktop-portal-wlr"
 TRAY_RUNTIME_RECOMMENDS="libayatana-appindicator3-1 | libappindicator3-1"
@@ -168,7 +171,7 @@ fi
 cat > "$DESKTOP_DIR/$PKG_NAME.desktop" <<EOF
 [Desktop Entry]
 Version=1.0
-Name=$APP_NAME
+Name=$DISPLAY_NAME
 Comment=$DESCRIPTION
 Exec=/usr/bin/$PKG_NAME
 Icon=$PKG_NAME
@@ -185,8 +188,8 @@ EOF
 cat > "$DESKTOP_DIR/$PKG_NAME-remote-control.desktop" <<EOF
 [Desktop Entry]
 Version=1.0
-Name=$APP_NAME Remote Control
-Comment=Active CrossDesk remote control sessions
+Name=$DISPLAY_NAME Remote Control
+Comment=Active $DISPLAY_NAME remote control sessions
 Exec=/usr/bin/$PKG_NAME
 Icon=$PKG_NAME
 StartupWMClass=$PKG_NAME-remote-control
@@ -203,7 +206,7 @@ for package_name in "$PKG_NAME" "$VIRTUAL_PACKAGE_NAME"; do
     other_package="$VIRTUAL_PACKAGE_NAME"
     if [[ "$package_name" == "$VIRTUAL_PACKAGE_NAME" ]]; then
         extra_depends=", $HEADLESS_RUNTIME_DEPS"
-        description="CrossDesk with Xfce and Xvfb for independent virtual desktops."
+        description="$DISPLAY_NAME with Xfce and Xvfb for independent virtual desktops."
         other_package="$PKG_NAME"
     fi
     cat > "$DEBIAN_DIR/control" <<EOF

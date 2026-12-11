@@ -5,6 +5,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/../../../.." && pwd)"
 APP_NAME="crossdesk"
 APP_NAME_UPPER="CrossDesk"
+# custom: name shown to users. The bundle, executable and identifier keep the
+# CrossDesk names so permissions, autostart and updates keep working.
+DISPLAY_NAME="TechBench Remote Support"
 EXECUTABLE_PATH="${PROJECT_ROOT}/build/macosx/x86_64/release/crossdesk"
 PLATFORM="macos"
 ARCH="x64"
@@ -63,11 +66,11 @@ APP_BUNDLE="${APP_NAME_UPPER}.app"
 CONTENTS_DIR="${APP_BUNDLE}/Contents"
 MACOS_DIR="${CONTENTS_DIR}/MacOS"
 RESOURCES_DIR="${CONTENTS_DIR}/Resources"
-INSTALLER_TITLE="${APP_NAME_UPPER} ${APP_VERSION}"
+INSTALLER_TITLE="${DISPLAY_NAME} ${APP_VERSION}"
 
 PKG_NAME="${APP_NAME}-${PLATFORM}-${ARCH}-${APP_VERSION}.pkg"
 DMG_NAME="${APP_NAME}-${PLATFORM}-${ARCH}-${APP_VERSION}.dmg"
-VOL_NAME="Install ${APP_NAME_UPPER}"
+VOL_NAME="Install ${DISPLAY_NAME}"
 
 echo "delete old files"
 rm -rf "${APP_BUNDLE}" "${PKG_NAME}" "${DMG_NAME}" build_pkg_temp build_pkg_scripts CrossDesk_dmg_temp
@@ -94,9 +97,11 @@ cat > "${CONTENTS_DIR}/Info.plist" <<EOF
 <plist version="1.0">
 <dict>
     <key>CFBundleName</key>
-    <string>${APP_NAME_UPPER}</string>
+    <string>${DISPLAY_NAME}</string>
     <key>CFBundleDisplayName</key>
-    <string>${APP_NAME_UPPER}</string>
+    <string>${DISPLAY_NAME}</string>
+    <key>LSHasLocalizedDisplayName</key>
+    <true/>
     <key>CFBundleIdentifier</key>
     <string>${IDENTIFIER}</string>
     <key>CFBundleVersion</key>
@@ -113,12 +118,16 @@ cat > "${CONTENTS_DIR}/Info.plist" <<EOF
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSAppleEventsUsageDescription</key>
-    <string>CrossDesk needs to send Apple events.</string>
+    <string>${DISPLAY_NAME} needs to send Apple events.</string>
     <key>NSScreenCaptureUsageDescription</key>
-    <string>CrossDesk needs screen recording permission to share your screen.</string>
+    <string>${DISPLAY_NAME} needs screen recording permission to share your screen.</string>
 </dict>
 </plist>
 EOF
+
+# custom: Finder and the Dock show this name instead of the bundle file name.
+mkdir -p "${RESOURCES_DIR}/en.lproj"
+printf '"CFBundleDisplayName" = "%s";\n"CFBundleName" = "%s";\n' "${DISPLAY_NAME}" "${DISPLAY_NAME}" > "${RESOURCES_DIR}/en.lproj/InfoPlist.strings"
 
 xattr -cr "${APP_BUNDLE}" 2>/dev/null || true
 find "${APP_BUNDLE}" -name '._*' -delete
@@ -161,10 +170,10 @@ cat > build_pkg_resources/welcome.html <<EOF
 </head>
 <body>
     <h1>Welcome to ${INSTALLER_TITLE}</h1>
-    <p>CrossDesk requires macOS ${MACOS_MIN_VERSION} or later and will be installed in the Applications folder.</p>
-    <p>On first launch, CrossDesk will guide you through granting the required permissions in System Settings, including Accessibility and Screen &amp; System Audio Recording.</p>
+    <p>${DISPLAY_NAME} requires macOS ${MACOS_MIN_VERSION} or later and will be installed in the Applications folder.</p>
+    <p>On first launch, ${DISPLAY_NAME} will guide you through granting the required permissions in System Settings, including Accessibility and Screen &amp; System Audio Recording.</p>
     <p>After an update, quit the old version and open the new one. macOS may ask you to grant the permissions again.</p>
-    <p>When the installation finishes, open CrossDesk from the Applications folder.</p>
+    <p>When the installation finishes, open ${DISPLAY_NAME} from the Applications folder.</p>
 </body>
 </html>
 EOF
