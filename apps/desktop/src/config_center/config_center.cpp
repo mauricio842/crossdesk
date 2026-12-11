@@ -162,7 +162,7 @@ int ConfigCenter::Load(LoadMode mode) {
   persist_config_migration |= ini_->Delete(section_, "screen_capture_method");
 
   desktop_realtime_rate_control_.store(ini_->GetBoolValue(
-      section_, "desktop_realtime_rate_control", ini_->GetBoolValue(section_, "nvenc_single_pass", true)));
+      section_, "desktop_realtime_rate_control", ini_->GetBoolValue(section_, "nvenc_single_pass", false)));
   if (ini_->Delete(section_, "nvenc_single_pass")) {
     ini_->SetBoolValue(section_, "desktop_realtime_rate_control", desktop_realtime_rate_control_.load());
     persist_config_migration = true;
@@ -193,6 +193,24 @@ int ConfigCenter::Load(LoadMode mode) {
   // while the current application always requests encrypted native media.
   if (!ini_->GetBoolValue(section_, "enable_srtp", false)) {
     ini_->SetBoolValue(section_, "enable_srtp", true);
+    persist_config_migration = true;
+  }
+  // TechBench quality defaults (v2): start sessions at a higher bitrate and use
+  // the encoder's default rate control instead of the low-load realtime mode.
+  // Existing installs that still carry the former defaults are moved once;
+  // values the user changed by hand are kept.
+  if (!ini_->GetBoolValue(section_, "quality_defaults_v2", false)) {
+    const char* direct_value = ini_->GetValue(section_, "direct_start_bitrate_bps", nullptr);
+    if (direct_value && std::strcmp(direct_value, "2500000") == 0) {
+      ini_->SetLongValue(section_, "direct_start_bitrate_bps", kDefaultDirectStartBitrateBps);
+    }
+    const char* relay_value = ini_->GetValue(section_, "relay_start_bitrate_bps", nullptr);
+    if (relay_value && std::strcmp(relay_value, "1500000") == 0) {
+      ini_->SetLongValue(section_, "relay_start_bitrate_bps", kDefaultRelayStartBitrateBps);
+    }
+    desktop_realtime_rate_control_.store(false);
+    ini_->SetBoolValue(section_, "desktop_realtime_rate_control", false);
+    ini_->SetBoolValue(section_, "quality_defaults_v2", true);
     persist_config_migration = true;
   }
   direct_start_bitrate_bps_ = ReadStartingBitrate(
