@@ -38,6 +38,7 @@ export struct RecentConnection {
     thumbnail: image,
     has-thumbnail: bool,
     platform: string,
+    favorite: bool,
 }
 
 export struct ReleaseNoteBlock {
@@ -1008,6 +1009,10 @@ export component MainWindow inherits Window {
     callback recent-disconnect(string);
     callback recent-edit-alias(string, string);
     callback recent-delete(string);
+    // TechBench: favorites are a regular device group shared with DeskHub.
+    callback recent-toggle-favorite(string);
+    callback recent-favorites-filter-toggled();
+    in property <bool> recent-favorites-only: false;
     callback save-settings() -> bool;
     callback cancel-settings;
     callback refresh-autostart-status;
@@ -2004,7 +2009,7 @@ export component MainWindow inherits Window {
 
             recent-heading := Text {
                 x: 20px; y: 0px; height: 32px;
-                width: min(self.preferred-width, recent-group-filter.x - history-switch.width - self.x - 24px);
+                width: min(self.preferred-width, favorites-filter.x - history-switch.width - self.x - 24px);
                 text: UiStrings.recent-connections; font-size: 15px; font-weight: 600;
                 color: WorkbenchStyle.text; vertical-alignment: center; overflow: elide;
             }
@@ -2018,6 +2023,17 @@ export component MainWindow inherits Window {
                 tooltip: self.checked ? self.left-label : self.right-label;
                 z: 1;
                 toggled(incoming) => { root.select-history-direction(incoming); }
+            }
+            favorites-filter := WorkbenchButton {
+                visible: !root.lan-mode && !root.recent-incoming;
+                x: recent-group-filter.x - self.width - 8px; y: 0px;
+                width: 32px; height: 32px;
+                icon: FontAwesomeIcons.star;
+                icon-color: root.recent-favorites-only ? #f5b301 : #8e9298;
+                normal-outline-color: root.recent-favorites-only ? #f5b301 : UiSurface.edge;
+                normal-background: root.recent-favorites-only ? #fff8e1 : white;
+                tooltip: root.recent-favorites-only ? "Show all devices" : "Show favorites";
+                clicked => { root.recent-favorites-filter-toggled(); }
             }
             recent-group-filter := GroupFilter {
                 visible: !root.lan-mode && !root.recent-incoming;
@@ -2224,7 +2240,7 @@ export component MainWindow inherits Window {
                                 function show-details() {
                                     if !root.window-active || !self.has-hover { return; }
                                     // Leave the menu trigger and its popup free of device details.
-                                    if card-menu.menu-open || (self.mouse-x >= card-menu.x - 4px
+                                    if card-menu.menu-open || (self.mouse-x >= favorite-star.x - 4px
                                         && self.mouse-y <= card-menu.y + card-menu.height + 4px) {
                                         root.recent-tooltip-visible = false;
                                         return;
@@ -2251,6 +2267,34 @@ export component MainWindow inherits Window {
                                 // track both coordinates during ordinary hover.
                                 changed mouse-x => { self.show-details(); }
                                 changed mouse-y => { self.show-details(); }
+                            }
+                            favorite-star := Rectangle {
+                                visible: !connection.incoming;
+                                x: card-menu.x - self.width - 4px; y: 8px;
+                                width: 24px; height: 24px;
+                                FlatSurface {
+                                    background: star-touch.pressed ? ControlStyle.selected
+                                        : star-touch.has-hover ? ControlStyle.hover : white;
+                                    border-radius: UiRadius.menu;
+                                    outline-color: connection.favorite ? #f5b301 : UiSurface.edge;
+                                    animate background, outline-color { duration: 120ms; }
+                                }
+                                Text {
+                                    text: FontAwesomeIcons.star;
+                                    font-family: "Font Awesome 6 Free"; font-weight: 900; font-size: 11px;
+                                    color: connection.favorite ? #f5b301
+                                        : star-touch.has-hover ? #8e9298 : #c3c7cd;
+                                    horizontal-alignment: center; vertical-alignment: center;
+                                }
+                                star-touch := TouchArea {
+                                    enabled: !connection.incoming && !root.gallery-mode;
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        root.copy-feedback = CopyFeedback.idle;
+                                        root.recent-tooltip-visible = false;
+                                        root.recent-toggle-favorite(connection.remote-id);
+                                    }
+                                }
                             }
                             card-menu := GalleryMenuButton {
                                 x: parent.width - self.width - 8px; y: 8px;

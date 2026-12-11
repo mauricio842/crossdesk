@@ -100,6 +100,7 @@ private:
   void DeviceGroupAction(const std::string& action, const std::string& value,
                          bool gallery_window);
   bool SaveDeviceGroups(const std::string& new_group, bool gallery_window);
+  bool ToggleRecentFavorite(const std::string& id);
   bool RenameGroup(const std::string& old_name, const std::string& new_name,
                    bool gallery_window);
   bool DeleteGroup(const std::string& name);

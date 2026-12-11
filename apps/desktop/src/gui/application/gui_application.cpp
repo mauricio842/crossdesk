@@ -399,6 +399,9 @@ slint::SharedString LocalDateTime(int64_t seconds) {
   return UiText(date);
 }
 
+// TechBench: starring a recent connection assigns it to this DeskHub group.
+constexpr const char* kFavoritesGroup = "Favorites";
+
 std::vector<std::string> ReservedGroupNames(int language) {
   return {localization::Literal("全部设备", language),
           localization::Literal("未分组", language)};
@@ -1983,6 +1986,16 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
     SyncMainWindow();
   });
   main->on_recent_direction_selected([this] { SyncMainWindow(); });
+  main->on_recent_toggle_favorite([this](slint::SharedString id) {
+    ToggleRecentFavorite(std::string(id));
+  });
+  main->on_recent_favorites_filter_toggled([this] {
+    if (ui_->recent_group_filter == std::string(kFavoritesGroup))
+      ui_->recent_group_filter.reset();
+    else
+      ui_->recent_group_filter = std::string(kFavoritesGroup);
+    SyncMainWindow();
+  });
   main->on_rename_group(
       [this, main](slint::SharedString old_name, slint::SharedString new_name) {
         return RenameGroup(std::string(old_name), std::string(new_name),
@@ -3941,6 +3954,8 @@ void GuiApplication::SyncMainWindow() {
     }
   }
   ui_->main->set_recent_group_index(recent_group_index);
+  ui_->main->set_recent_favorites_only(
+      !lan_mode && ui_->recent_group_filter == std::string(kFavoritesGroup));
 
   // Derive group labels from the shared workspace, including devices with
   // multiple memberships. No separate grouping metadata is stored in history.
@@ -4021,6 +4036,8 @@ void GuiApplication::SyncMainWindow() {
       continue;
     }
     item.group_names = UiText(group_labels[connection.remote_id]);
+    item.favorite = ui_->gallery.MatchesGroup(
+        connection.remote_id, std::string(kFavoritesGroup));
     if (item.lan)
       item.endpoint = UiText(lan::FormatEndpoint(connection.lan.address,
                                                  connection.lan.port));
@@ -6670,6 +6687,39 @@ bool GuiApplication::SaveDeviceGroups(const std::string& new_group,
   // existing session. Only the explicit wall-add actions do that.
   ui_->gallery_synced = {};
   main->set_device_group_error("");
+  SyncMainWindow();
+  SyncGallery();
+  return true;
+}
+
+bool GuiApplication::ToggleRecentFavorite(const std::string& id) {
+  if (!gallery::Workspace::ValidMemberId(id)) return false;
+  const std::string favorites(kFavoritesGroup);
+  std::vector<std::string> names;
+  bool was_favorite = false;
+  for (const auto& member : ui_->gallery.members) {
+    if (member.id != id || member.group.empty()) continue;
+    if (member.group == favorites) was_favorite = true;
+    else names.push_back(member.group);
+  }
+  if (!was_favorite) names.push_back(favorites);
+
+  auto updated = ui_->gallery;
+  if (!updated.SetGroups(id, names) || !updated.Save(ui_->gallery_path)) {
+    LOG_ERROR("Failed to save favorite for {}", id);
+    return false;
+  }
+  // Keep DeskHub's selected group by name, as SaveDeviceGroups does.
+  const int index = ui_->wall->get_gallery_group_index();
+  const auto current = index > 0 && index <= int(ui_->gallery.groups.size())
+                           ? ui_->gallery.groups[index - 1] : std::string{};
+  ui_->gallery = std::move(updated);
+  const auto found = std::find(ui_->gallery.groups.begin(),
+                               ui_->gallery.groups.end(), current);
+  ui_->wall->set_gallery_group_index(
+      found == ui_->gallery.groups.end() ? 0
+      : int(found - ui_->gallery.groups.begin()) + 1);
+  ui_->gallery_synced = {};
   SyncMainWindow();
   SyncGallery();
   return true;
