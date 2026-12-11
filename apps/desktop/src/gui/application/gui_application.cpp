@@ -7009,6 +7009,32 @@ void GuiApplication::GalleryAction(const std::string& action,
         ui_->gallery_hidden_active_ids.insert(value);
       ui_->gallery_focus.clear();
     }
+  } else if (action == "remove-selected") {
+    // TechBench: remove every selected device from DeskHub (or from the
+    // current group), mirroring the single-device "remove" action.
+    ReleaseControl();
+    std::vector<std::string> ids;
+    for (const auto& id : ui_->gallery_ids)
+      if (wall.selected.count(id)) ids.push_back(id);
+    if (ids.empty()) return;
+    auto updated = wall;
+    const int group_index = ui_->wall->get_gallery_group_index();
+    const std::string group =
+        group_index > 0 && group_index <= int(wall.groups.size())
+            ? wall.groups[group_index - 1]
+            : "";
+    for (const auto& id : ids) updated.Remove(id, group);
+    if (updated.Save(ui_->gallery_path)) {
+      wall = std::move(updated);
+      const auto retained =
+          std::find(wall.groups.begin(), wall.groups.end(), group);
+      ui_->wall->set_gallery_group_index(
+          retained == wall.groups.end() ? 0
+          : int(retained - wall.groups.begin()) + 1);
+      if (group.empty())
+        for (const auto& id : ids) ui_->gallery_hidden_active_ids.insert(id);
+      ui_->gallery_focus.clear();
+    }
   } else if (action == "release") {
     ReleaseControl();
   } else if (action == "connect" || action == "disconnect" || action == "mute" ||

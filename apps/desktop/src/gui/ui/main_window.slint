@@ -572,7 +572,8 @@ export component MainWindow inherits Window {
     in property <bool> window-active: true;
     private property <length> titlebar-height:
         root.custom-titlebar && !root.gallery-fullscreen ? (root.wayland-titlebar ? 32px : 31px) : 0px;
-    out property <length> minimum-window-width: 640px;
+    out property <length> minimum-window-width: root.gallery-mode ? 640px : 840px;
+    private property <length> sidebar-width: root.gallery-mode ? 0px : 200px;
     out property <length> minimum-window-height:
         (root.gallery-mode ? 448px : 472px + config-notice.height) + root.titlebar-height;
     private property <length> wayland-corner-radius: 12px;
@@ -1541,11 +1542,106 @@ export component MainWindow inherits Window {
             z: 7;
         }
 
+        // TechBench design: navy navigation sidebar on the left.
+        if !root.gallery-mode: Rectangle {
+            x: 0px; y: 0px; width: root.sidebar-width; height: parent.height;
+            background: #0f1b2d;
+            z: 7;
+            TouchArea {}
+            Rectangle {
+                x: 16px; y: 18px; width: 36px; height: 36px;
+                border-radius: 8px; background: white;
+                Image {
+                    x: 6px; y: 6px; width: 24px; height: 24px;
+                    source: @image-url("../../../resources/linux/crossdesk_128x128.png");
+                    image-fit: contain;
+                }
+            }
+            Text { x: 62px; y: 18px; height: 19px; text: "CrossDesk"; color: white; font-size: 15px; font-weight: 600; vertical-alignment: center; }
+            Text { x: 62px; y: 37px; height: 16px; text: "by TechBench"; color: #b8c4d4; font-size: 11px; vertical-alignment: center; }
+            for item[i] in [
+                {icon: FontAwesomeIcons.house, label: "Home"},
+                {icon: FontAwesomeIcons.table-cells-large, label: GalleryStrings.texts[54]},
+                {icon: FontAwesomeIcons.headset, label: root.support-button-label},
+                {icon: FontAwesomeIcons.gear, label: UiStrings.settings},
+                {icon: FontAwesomeIcons.circle-info, label: UiStrings.about},
+            ]: Rectangle {
+                x: 12px; y: 76px + i * 42px; width: parent.width - 24px; height: 38px;
+                border-radius: 8px;
+                background: i == 0 ? #1b2d47 : nav-touch.pressed ? #1b2d47 : nav-touch.has-hover ? #16253b : transparent;
+                animate background { duration: 120ms; }
+                Text {
+                    x: 12px; width: 20px; height: parent.height;
+                    text: item.icon; font-family: "Font Awesome 6 Free"; font-weight: 900; font-size: 14px;
+                    color: i == 0 || nav-touch.has-hover ? white : #b8c4d4;
+                    horizontal-alignment: center; vertical-alignment: center;
+                }
+                Text {
+                    x: 42px; width: parent.width - 54px; height: parent.height;
+                    text: item.label; font-size: 13px; font-weight: 500;
+                    color: i == 0 || nav-touch.has-hover ? white : #b8c4d4;
+                    vertical-alignment: center; overflow: elide;
+                }
+                if i == 2 && root.support-unread > 0: Rectangle {
+                    x: parent.width - self.width - 10px; y: (parent.height - self.height) / 2;
+                    width: max(18px, nav-badge.preferred-width + 10px); height: 18px;
+                    border-radius: 9px; background: #d92d20;
+                    nav-badge := Text {
+                        text: root.support-unread > 99 ? "99+" : "" + root.support-unread;
+                        color: white; font-size: 10px; font-weight: 600;
+                        horizontal-alignment: center; vertical-alignment: center;
+                    }
+                }
+                nav-touch := TouchArea {
+                    mouse-cursor: i == 0 ? default : pointer;
+                    clicked => {
+                        root.menu-open = false;
+                        if i == 1 { root.open-gallery(); }
+                        else if i == 2 { root.support-open = true; }
+                        else if i == 3 { root.settings-open = true; }
+                        else if i == 4 { root.about-open = true; }
+                    }
+                }
+            }
+            Rectangle {
+                private property <bool> online: root.lan-mode ? root.lan-listening
+                    : root.host-presence == HostPresence.unused ? root.signal-connected
+                    : root.host-presence == HostPresence.online;
+                x: 14px; y: parent.height - self.height - 14px;
+                width: parent.width - 28px; height: 58px;
+                border-radius: 8px; background: #152338;
+                border-width: 1px; border-color: #243752;
+                Rectangle {
+                    x: 12px; y: 15px; width: 8px; height: 8px; border-radius: 4px;
+                    background: parent.online ? #1f9d5c : #7c8b9e;
+                }
+                Text {
+                    x: 28px; y: 9px; width: parent.width - 40px; height: 20px;
+                    text: parent.online ? "Ready for connections" : "Not connected";
+                    color: white; font-size: 11px; font-weight: 500;
+                    vertical-alignment: center; overflow: elide;
+                }
+                Text {
+                    x: 12px; y: 31px; width: parent.width - 24px; height: 18px;
+                    text: "Version " + root.current-version;
+                    color: #b8c4d4; font-size: 11px; vertical-alignment: center; overflow: elide;
+                }
+            }
+        }
+        if !root.gallery-mode: Text {
+            x: root.sidebar-width + 20px; y: 6px; height: 28px;
+            width: connection-mode-switch.x - self.x - 12px;
+            text: "Remote support";
+            color: WorkbenchStyle.text; font-size: 17px; font-weight: 600;
+            vertical-alignment: center; overflow: elide;
+            z: 8;
+        }
+
         // A compact application toolbar keeps global actions outside device cards.
         // Center the 28px buttons above the cards with 6px of space on each side.
         connection-mode-switch := ModeSwitch {
             visible: !root.gallery-mode && root.ip-direct-enabled;
-            x: 20px; y: 6px;
+            x: (root.controllers.length > 0 ? controlled-button.x : menu-button.x) - self.width - 8px; y: 6px;
             enabled: !root.connection-pending && !root.lan-connecting;
             checked: root.lan-mode;
             left-label: GalleryStrings.texts[67];
@@ -1556,7 +1652,7 @@ export component MainWindow inherits Window {
             toggled(lan) => { root.select-connection-mode(lan); }
         }
         open-gallery-button := WorkbenchButton {
-            visible: !root.gallery-mode;
+            visible: false;
             x: root.ip-direct-enabled ? connection-mode-switch.x + connection-mode-switch.width + 8px : 20px;
             y: connection-mode-switch.y;
             width: 80px; height: 28px;
@@ -1567,7 +1663,7 @@ export component MainWindow inherits Window {
         }
         // custom: opens the support chat.
         support-button := WorkbenchButton {
-            visible: !root.gallery-mode;
+            visible: false;
             x: (root.controllers.length > 0 ? controlled-button.x : menu-button.x) - self.width - 8px;
             y: menu-button.y;
             width: max(84px, support-label-metrics.preferred-width + 28px); height: 28px;
@@ -1579,26 +1675,6 @@ export component MainWindow inherits Window {
         support-label-metrics := Text {
             visible: false; accessible-role: none;
             text: root.support-button-label; font-size: 13px;
-        }
-        if !root.gallery-mode && root.support-unread > 0: FlatSurface {
-            x: support-button.x + support-button.width - self.width + 4px;
-            y: support-button.y - 4px;
-            width: max(16px, support-badge-label.preferred-width + 8px);
-            height: 16px;
-            border-radius: 8px;
-            outline-color: UiSurface.edge;
-            background: #d92d20;
-            z: 9;
-            support-badge-label := Text {
-                text: root.support-unread > 99 ? "99+" : "" + root.support-unread;
-                color: white; font-size: 10px; font-weight: 600;
-                horizontal-alignment: center; vertical-alignment: center;
-                accessible-role: none;
-            }
-            TouchArea {
-                mouse-cursor: pointer;
-                clicked => { root.menu-open = false; root.support-open = true; }
-            }
         }
         controlled-button := WorkbenchButton {
             visible: !root.gallery-mode && root.controllers.length > 0;
@@ -1669,6 +1745,7 @@ export component MainWindow inherits Window {
         }
 
         Rectangle {
+            x: root.sidebar-width; width: parent.width - root.sidebar-width;
             y: 0px; height: parent.height - 28px; visible: !root.gallery-mode;
         // Two balanced cards keep identity and connection actions distinct.
         Rectangle {
@@ -2250,7 +2327,7 @@ export component MainWindow inherits Window {
                                     root.recent-tooltip-index = index;
                                     root.recent-tooltip-card-x = connection-card.x;
                                     root.recent-tooltip-id = connection.remote-id;
-                                    root.recent-tooltip-pointer-x = recent-panel.x + recent-list.x
+                                    root.recent-tooltip-pointer-x = root.sidebar-width + recent-panel.x + recent-list.x
                                         + recent-scroll.x + recent-scroll.viewport-x
                                         + connection-card.x + card-touch.x + self.x + self.mouse-x;
                                     root.recent-tooltip-pointer-y = recent-panel.y + recent-list.y
@@ -2423,8 +2500,8 @@ export component MainWindow inherits Window {
         // the startup correction is visible. Dialogs keep their usual priority.
         config-notice := Rectangle {
             visible: !root.gallery-mode && root.config-warning != "";
-            x: 0px; y: parent.height - 28px - self.height;
-            width: parent.width;
+            x: root.sidebar-width; y: parent.height - 28px - self.height;
+            width: parent.width - root.sidebar-width;
             height: self.visible ? max(36px, notice-text.preferred-height + 12px) : 0px;
             background: #fff5df;
             notice-text := Text {
@@ -2446,6 +2523,7 @@ export component MainWindow inherits Window {
             private property <bool> online: root.host-presence == HostPresence.unused
                 ? root.signal-connected : root.host-presence == HostPresence.online;
             private property <bool> show-version: root.lan-mode || (self.online && !root.signal-tls-error);
+            x: root.sidebar-width; width: parent.width - root.sidebar-width;
             y: parent.height - 28px;
             height: 28px;
             background: white;
