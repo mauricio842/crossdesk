@@ -3,16 +3,16 @@ import { UiRadius } from "ui_radius.slint";
 import { ControlStyle, ButtonStyle } from "common.slint";
 // Colors and spacing for the connection workbench; shapes are shared app-wide.
 export global WorkbenchStyle {
-    out property <color> canvas: #edf2f8;
+    out property <color> canvas: #f4f6f9;
     out property <color> surface: #ffffff;
     out property <color> field-surface: #f5f7fb;
     out property <color> hover-surface: ControlStyle.hover;
     out property <color> pressed-surface: ControlStyle.pressed;
-    out property <color> separator: #e1e7ef;
-    out property <color> text: #1c2940;
-    out property <color> muted: #69788e;
-    out property <color> accent: #3564e3;
-    out property <color> success: #18835a;
+    out property <color> separator: #e6eaf0;
+    out property <color> text: #0f1b2d;
+    out property <color> muted: #4e5d70;
+    out property <color> accent: #0b5cad;
+    out property <color> success: #1f9d5c;
 }
 
 export component WorkbenchButton inherits FlatSurface {
@@ -59,10 +59,10 @@ export component WorkbenchButton inherits FlatSurface {
         ? (touch.pressed ? #912018 : touch.has-hover ? #b42318 : #d92d20)
         : root.soft
         ? (root.primary
-            ? (touch.pressed ? #254cc0 : touch.has-hover || root.show-focus ? WorkbenchStyle.accent : #dce7ff)
+            ? (touch.pressed ? #094c8f : touch.has-hover || root.show-focus ? WorkbenchStyle.accent : #dce7ff)
             : (touch.pressed ? ButtonStyle.pressed : touch.has-hover ? ButtonStyle.hover : ButtonStyle.surface))
         : root.primary
-        ? (touch.pressed ? #254cc0 : touch.has-hover ? #4574f0 : WorkbenchStyle.accent)
+        ? (touch.pressed ? #094c8f : touch.has-hover ? #0a54a0 : WorkbenchStyle.accent)
         : (touch.pressed ? root.pressed-background : touch.has-hover ? root.hover-background : root.quiet ? transparent : root.normal-background);
     opacity: root.enabled ? 1 : 0.45;
     animate background, outline-color { duration: 120ms; }

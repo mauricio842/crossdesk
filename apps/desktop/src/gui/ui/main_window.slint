@@ -425,7 +425,7 @@ component PasswordInput inherits FlatSurface {
         font-size: root.text-size;
         vertical-alignment: center;
         selection-foreground-color: white;
-        selection-background-color: #2463c7;
+        selection-background-color: #0b5cad;
         edited => {
             // Validate the resulting text so typing, paste, and replacement
             // all obey the limit while deletion and selection still work.
@@ -1680,7 +1680,7 @@ export component MainWindow inherits Window {
                 width: (parent.width - 16px) / 2; height: parent.height;
                 Text { x: 16px; y: 14px; width: parent.width - 32px; height: 24px; overflow: elide; text: UiStrings.local-desktop; font-size: 16px; font-weight: 600; color: WorkbenchStyle.text; }
                 Text { x: 16px; y: 38px; width: parent.width - 32px; height: 18px; text: root.lan-mode ? GalleryStrings.texts[69] : GalleryStrings.texts[70]; font-size: 11px; color: WorkbenchStyle.muted; overflow: elide; }
-                local-address-label := Text { x: 16px; y: 68px; height: 18px; text: root.lan-mode ? GalleryStrings.texts[71] : UiStrings.local-id; font-size: 12px; color: WorkbenchStyle.muted; vertical-alignment: top; }
+                local-address-label := Text { x: 16px; y: 68px; height: 18px; text: root.lan-mode ? GalleryStrings.texts[71] : UiStrings.local-id; font-size: 11px; font-weight: 600; letter-spacing: 0.4px; color: WorkbenchStyle.muted; vertical-alignment: top; }
                 lan-switch-ip-metrics := Text {
                     visible: false; accessible-role: none;
                     text: GalleryStrings.texts[72];
@@ -1885,7 +1885,7 @@ export component MainWindow inherits Window {
                     y: local-address-field.y + local-address-field.height + 2px; height: 24px;
                     spacing: 2px; z: 1;
                     Text {
-                        text: UiStrings.password; font-size: 12px; color: WorkbenchStyle.muted;
+                        text: UiStrings.password; font-size: 11px; font-weight: 600; letter-spacing: 0.4px; color: WorkbenchStyle.muted;
                         vertical-alignment: center; horizontal-stretch: 1;
                     }
                     WorkbenchButton {
@@ -1937,7 +1937,7 @@ export component MainWindow inherits Window {
                 x: local-card.width + 16px; y: 0px; width: local-card.width; height: parent.height;
                 Text { x: 16px; y: 14px; width: parent.width - 32px; height: 24px; overflow: elide; text: UiStrings.remote-desktop; font-size: 16px; font-weight: 600; color: WorkbenchStyle.text; }
                 Text { x: 16px; y: 38px; width: parent.width - 32px; height: 18px; text: root.lan-mode ? GalleryStrings.texts[235] : GalleryStrings.texts[84]; font-size: 11px; color: WorkbenchStyle.muted; overflow: elide; }
-                Text { x: 16px; y: 68px; height: 18px; text: root.lan-mode ? GalleryStrings.texts[234] : UiStrings.remote-id; font-size: 12px; color: WorkbenchStyle.muted; }
+                Text { x: 16px; y: 68px; height: 18px; text: root.lan-mode ? GalleryStrings.texts[234] : UiStrings.remote-id; font-size: 11px; font-weight: 600; letter-spacing: 0.4px; color: WorkbenchStyle.muted; }
                 FlatSurface {
                     x: 16px; y: 90px; width: parent.width - 32px; height: 40px;
                     background: remote-id-editor.has-focus ? ControlStyle.input-focused : ControlStyle.input-surface;
@@ -1978,8 +1978,8 @@ export component MainWindow inherits Window {
                     font-size: 11px; color: root.connection-input-error != "" ? #be3d42 : WorkbenchStyle.muted; wrap: word-wrap;
                 }
                 WorkbenchButton {
-                    x: 16px; y: 158px; width: parent.width - 32px; height: 36px;
-                    primary: true;
+                    x: 16px; y: 156px; width: parent.width - 32px; height: 40px;
+                    primary: true; text-size: 14px;
                     text: root.connection-pending || root.lan-connecting ? GalleryStrings.texts[56] : UiStrings.connect;
                     enabled: !root.connection-pending && !root.lan-connecting;
                     clicked => { root.submit-connection(); }
@@ -2036,7 +2036,7 @@ export component MainWindow inherits Window {
                 clicked => { root.recent-favorites-filter-toggled(); }
             }
             recent-group-filter := GroupFilter {
-                visible: !root.lan-mode && !root.recent-incoming;
+                visible: !root.lan-mode && !root.recent-incoming && !root.recent-favorites-only;
                 x: parent.width - self.width - 20px; y: 0px;
                 width: 155px; height: 32px;
                 normal-background: white;
@@ -2075,6 +2075,7 @@ export component MainWindow inherits Window {
                         x: 84px; y: 36px; width: parent.width - 104px; height: 24px;
                         text: root.recent-incoming ? GalleryStrings.texts[246] : root.lan-mode
                             ? GalleryStrings.texts[88]
+                            : root.recent-favorites-only ? "No favorites yet"
                             : root.recent-group-index == 0
                             ? GalleryStrings.texts[89]
                             : GalleryStrings.texts[90];
@@ -2084,6 +2085,7 @@ export component MainWindow inherits Window {
                         x: 84px; y: 68px; width: parent.width - 104px; height: 20px;
                         text: root.recent-incoming ? GalleryStrings.texts[244]
                             : root.lan-mode ? GalleryStrings.texts[91]
+                            : root.recent-favorites-only ? "Tap the star on a recent connection to keep it here."
                             : root.recent-group-index == 0 ? GalleryStrings.texts[92] : GalleryStrings.texts[93];
                         color: WorkbenchStyle.muted; font-size: 12px;
                     }
@@ -2269,7 +2271,7 @@ export component MainWindow inherits Window {
                                 changed mouse-y => { self.show-details(); }
                             }
                             favorite-star := Rectangle {
-                                visible: !connection.incoming;
+                                visible: !connection.incoming && !connection.lan;
                                 x: card-menu.x - self.width - 4px; y: 8px;
                                 width: 24px; height: 24px;
                                 FlatSurface {
@@ -2287,7 +2289,7 @@ export component MainWindow inherits Window {
                                     horizontal-alignment: center; vertical-alignment: center;
                                 }
                                 star-touch := TouchArea {
-                                    enabled: !connection.incoming && !root.gallery-mode;
+                                    enabled: !connection.incoming && !connection.lan && !root.gallery-mode;
                                     mouse-cursor: pointer;
                                     clicked => {
                                         root.copy-feedback = CopyFeedback.idle;
@@ -4191,7 +4193,7 @@ export component MainWindow inherits Window {
                                     version-link := Text {
                                         width: parent.width; height: parent.height;
                                         text: UiStrings.update-available + ": " + root.latest-version;
-                                        color: version-touch.has-hover ? #254cc0 : WorkbenchStyle.accent;
+                                        color: version-touch.has-hover ? #094c8f : WorkbenchStyle.accent;
                                         font-size: 13px; font-weight: 500; wrap: word-wrap;
                                         vertical-alignment: center;
                                     }
@@ -4326,7 +4328,7 @@ export component MainWindow inherits Window {
                             accessible-action-default => { root.open-website(); }
                             update-website-label := Text {
                                 text: UiStrings.access-website + "https://techbench.net";
-                                color: website-touch.has-hover ? #254cc0 : WorkbenchStyle.accent;
+                                color: website-touch.has-hover ? #094c8f : WorkbenchStyle.accent;
                                 font-size: 13px;
                                 vertical-alignment: center;
                             }

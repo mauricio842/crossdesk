@@ -1232,6 +1232,8 @@ struct GuiApplication::SlintUi {
   std::unordered_map<std::string, slint::Image> recent_preview_images;
   std::optional<std::string> recent_group_filter;
   std::vector<std::string> recent_filter_groups;
+  // TechBench: favorites view, independent of the group filter.
+  bool recent_favorites_only = false;
   slint::Timer timer;
   std::shared_ptr<void> file_dialog_lifetime = std::make_shared<int>(0);
   bool file_dialog_open = false;
@@ -1990,10 +1992,7 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
     ToggleRecentFavorite(std::string(id));
   });
   main->on_recent_favorites_filter_toggled([this] {
-    if (ui_->recent_group_filter == std::string(kFavoritesGroup))
-      ui_->recent_group_filter.reset();
-    else
-      ui_->recent_group_filter = std::string(kFavoritesGroup);
+    ui_->recent_favorites_only = !ui_->recent_favorites_only;
     SyncMainWindow();
   });
   main->on_rename_group(
@@ -2279,16 +2278,25 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
     const auto connection = std::find_if(
         recent_connections_.begin(), recent_connections_.end(),
         [&](const auto& entry) { return entry.second.remote_id == remote_id; });
+    const bool favorite =
+        ui_->gallery.MatchesGroup(remote_id, std::string(kFavoritesGroup));
     if (connection != recent_connections_.end()) {
       if (thumbnail_->DeleteThumbnail(connection->first) != 0) return;
-      if (ui_->gallery.HasAssignments(remote_id) && !ui_->gallery.Contains(remote_id)) {
+      if (!favorite && ui_->gallery.HasAssignments(remote_id) &&
+          !ui_->gallery.Contains(remote_id)) {
         auto updated = ui_->gallery;
         updated.Forget(remote_id);
         if (updated.Save(ui_->gallery_path)) ui_->gallery = std::move(updated);
       }
-      settings_.EraseRecentConnectionAlias(remote_id);
-      settings_.SaveRecentConnectionAliases();
+      // A favorite keeps its alias so the favorites view still names it.
+      if (!favorite) {
+        settings_.EraseRecentConnectionAlias(remote_id);
+        settings_.SaveRecentConnectionAliases();
+      }
       reload_recent_connections_ = true;
+    } else if (favorite) {
+      // Cards shown only in the favorites view: delete removes the favorite.
+      ToggleRecentFavorite(remote_id);
     }
   });
   main->on_browse_save_path([this, main, gallery_window] {
@@ -3954,8 +3962,20 @@ void GuiApplication::SyncMainWindow() {
     }
   }
   ui_->main->set_recent_group_index(recent_group_index);
-  ui_->main->set_recent_favorites_only(
-      !lan_mode && ui_->recent_group_filter == std::string(kFavoritesGroup));
+  const bool favorites_only = !lan_mode && !incoming && ui_->recent_favorites_only;
+  ui_->main->set_recent_favorites_only(favorites_only);
+  const std::string favorites_group(kFavoritesGroup);
+  const auto is_favorite = [&](const std::string& id) {
+    return ui_->gallery.MatchesGroup(id, favorites_group);
+  };
+  // Favorites stay listed even after their history entry was deleted.
+  std::vector<std::string> favorite_ids;
+  if (favorites_only) {
+    std::set<std::string> seen;
+    for (const auto& member : ui_->gallery.members)
+      if (member.group == favorites_group && seen.insert(member.id).second)
+        favorite_ids.push_back(member.id);
+  }
 
   // Derive group labels from the shared workspace, including devices with
   // multiple memberships. No separate grouping metadata is stored in history.
@@ -3986,14 +4006,22 @@ void GuiApplication::SyncMainWindow() {
     const bool is_lan = connection.incoming_lan || !connection.lan.address.empty();
     return lan_mode == is_lan && incoming == !connection.controller_id.empty() &&
            (incoming || lan_mode ||
-            ui_->gallery.MatchesGroup(connection.remote_id, ui_->recent_group_filter));
+            (favorites_only ? is_favorite(connection.remote_id)
+                            : ui_->gallery.MatchesGroup(connection.remote_id,
+                                                        ui_->recent_group_filter)));
   };
   std::ostringstream signature_builder;
   signature_builder << save_previews << '\n'
                     << preview_size.width << ':' << preview_size.height << '\n'
                     << lan_mode << ':' << incoming << '\n'
                     << bool(ui_->recent_group_filter) << '\0'
-                    << ui_->recent_group_filter.value_or("") << '\n';
+                    << ui_->recent_group_filter.value_or("") << '\n'
+                    << favorites_only << '\n';
+  for (const auto& id : favorite_ids)
+    signature_builder << id << '\0' << settings_.RecentConnectionDisplayName(
+                                         Thumbnail::RecentConnection{.remote_id = id})
+                      << '\0' << device_presence_cache_.IsOnline(id) << '\0'
+                      << is_connected(id) << '\n';
   for (const auto& [key, connection] : recent_connections_) {
     if (!matches_view(connection)) continue;
     signature_builder << key << '\0' << connection.remote_id << '\0'
@@ -4036,8 +4064,7 @@ void GuiApplication::SyncMainWindow() {
       continue;
     }
     item.group_names = UiText(group_labels[connection.remote_id]);
-    item.favorite = ui_->gallery.MatchesGroup(
-        connection.remote_id, std::string(kFavoritesGroup));
+    item.favorite = is_favorite(connection.remote_id);
     if (item.lan)
       item.endpoint = UiText(lan::FormatEndpoint(connection.lan.address,
                                                  connection.lan.port));
@@ -4069,6 +4096,23 @@ void GuiApplication::SyncMainWindow() {
   }
   // LoadThumbnail already orders connections by last update time. Keep that
   // order within each presence group while placing online devices first.
+  for (const auto& id : favorite_ids) {
+    if (std::any_of(model.begin(), model.end(), [&](const auto& item) {
+          return std::string(item.remote_id) == id;
+        }))
+      continue;
+    ui::RecentConnection item{};
+    item.remote_id = UiText(id);
+    item.host_name = UiText(id);
+    item.display_name = UiText(settings_.RecentConnectionDisplayName(
+        Thumbnail::RecentConnection{.remote_id = id}));
+    item.platform = UiText(HostPlatformName(HostPlatform::Unknown));
+    item.group_names = UiText(group_labels[id]);
+    item.online = device_presence_cache_.IsOnline(id);
+    item.connected = is_connected(id);
+    item.favorite = true;
+    model.push_back(std::move(item));
+  }
   std::stable_partition(
       model.begin(), model.end(),
       [](const ui::RecentConnection& connection) { return connection.online; });
@@ -6693,19 +6737,14 @@ bool GuiApplication::SaveDeviceGroups(const std::string& new_group,
 }
 
 bool GuiApplication::ToggleRecentFavorite(const std::string& id) {
-  if (!gallery::Workspace::ValidMemberId(id)) return false;
+  if (!gallery::Workspace::ValidId(id)) return false;
   const std::string favorites(kFavoritesGroup);
-  std::vector<std::string> names;
-  bool was_favorite = false;
-  for (const auto& member : ui_->gallery.members) {
-    if (member.id != id || member.group.empty()) continue;
-    if (member.group == favorites) was_favorite = true;
-    else names.push_back(member.group);
-  }
-  if (!was_favorite) names.push_back(favorites);
-
   auto updated = ui_->gallery;
-  if (!updated.SetGroups(id, names) || !updated.Save(ui_->gallery_path)) {
+  // Starring also places the device on the DeskHub wall, so it is visible in
+  // DeskHub's Favorites group. Removing the star keeps it on the wall.
+  if (updated.MatchesGroup(id, favorites)) updated.Remove(id, favorites);
+  else updated.Add(id, favorites);
+  if (!updated.Save(ui_->gallery_path)) {
     LOG_ERROR("Failed to save favorite for {}", id);
     return false;
   }

@@ -56,35 +56,35 @@ export global FloatingBarStyle {
 
 // Fields and selection controls share a muted fill.
 export global ControlStyle {
-    out property <color> surface: #dce6f3;
-    out property <color> hover: #cedef1;
-    out property <color> pressed: #bfd2ec;
-    out property <color> selected: #bcd4f7;
-    out property <color> selected-hover: #adcaf1;
-    out property <color> selected-pressed: #99bce8;
-    out property <color> selected-text: #1d4e9e;
+    out property <color> surface: #eef2f6;
+    out property <color> hover: #e6ebf1;
+    out property <color> pressed: #d9e0e8;
+    out property <color> selected: #dbe7f5;
+    out property <color> selected-hover: #cddff2;
+    out property <color> selected-pressed: #b9d1ec;
+    out property <color> selected-text: #0b5cad;
     out property <color> disabled: #f0f2f5;
-    out property <color> icon: #52657f;
-    out property <color> input-surface: #dee7f2;
-    out property <color> input-focused: #e5ecf5;
-    out property <color> input-placeholder: #566a84;
+    out property <color> icon: #4e5d70;
+    out property <color> input-surface: #ffffff;
+    out property <color> input-focused: #ffffff;
+    out property <color> input-placeholder: #7c8b9e;
     // These tints over white match the field fills for standard LineEdit.
-    out property <color> input-tint: #235eaa26;
-    out property <color> input-focus-tint: #235eaa1e;
+    out property <color> input-tint: #0b5cad0d;
+    out property <color> input-focus-tint: #0b5cad0a;
 }
 
 // Action buttons use a light surface and a crisp edge, distinct from fields.
 export global ButtonStyle {
     out property <color> surface: #ffffff;
-    out property <color> hover: #f0f5ff;
-    out property <color> pressed: #dfe9fa;
-    out property <color> border: #b8c7db;
-    out property <color> hover-border: #7e9fd1;
-    out property <color> pressed-border: #6488bf;
+    out property <color> hover: #f4f6f9;
+    out property <color> pressed: #e9edf2;
+    out property <color> border: #dde3ea;
+    out property <color> hover-border: #b8c4d4;
+    out property <color> pressed-border: #7c8b9e;
     out property <color> disabled-border: #dce2eb;
-    out property <color> selected: #3564e3;
-    out property <color> selected-hover: #4574f0;
-    out property <color> selected-pressed: #254cc0;
+    out property <color> selected: #0b5cad;
+    out property <color> selected-hover: #0a54a0;
+    out property <color> selected-pressed: #094c8f;
 }
 
 // ImGui loads a 32px font atlas and applies per-window font scales. These
@@ -428,7 +428,7 @@ export component ImGuiCheckBox inherits FlatSurface {
     width: 21px;
     height: 21px;
     background: !root.enabled ? ControlStyle.disabled
-        : root.checked ? (check-touch.pressed ? #254cc0 : check-touch.has-hover ? #4574f0 : #3564e3)
+        : root.checked ? (check-touch.pressed ? #094c8f : check-touch.has-hover ? #0a54a0 : #0b5cad)
         : check-touch.pressed ? ControlStyle.pressed : check-touch.has-hover ? ControlStyle.hover : ControlStyle.surface;
     outline-color: check-touch.has-hover && root.enabled ? UiSurface.focus : UiSurface.edge;
     border-radius: 4px;
@@ -455,7 +455,7 @@ export component MiniToggleSwitch inherits Rectangle {
     width: 29px;
     height: 16px;
     background: !root.enabled ? (root.checked ? #6e9ddacc : #9a9a9acc)
-              : root.checked ? #2463c7 : #9a9a9a;
+              : root.checked ? #0b5cad : #9a9a9a;
     border-radius: 8px;
     Rectangle {
         x: root.checked ? parent.width - self.width - 2px : 2px;
@@ -512,9 +512,9 @@ export component PrimaryButton inherits FlatSurface {
     min-width: 72px;
     height: 32px;
     background: !root.enabled ? #b8c1d1
-              : touch.pressed ? #254cc0
-              : touch.has-hover ? #4574f0
-              : #3564e3;
+              : touch.pressed ? #094c8f
+              : touch.has-hover ? #0a54a0
+              : #0b5cad;
     outline-enabled: false;
     border-radius: UiRadius.control;
     animate background { duration: 100ms; }
@@ -576,7 +576,7 @@ export component ToggleSwitch inherits Rectangle {
 
     width: 36px;
     height: 20px;
-    background: !root.enabled ? #d0d5dd : root.checked ? #2463c7 : #98a2b3;
+    background: !root.enabled ? #d0d5dd : root.checked ? #0b5cad : #98a2b3;
     border-radius: self.height / 2;
 
     Rectangle {
