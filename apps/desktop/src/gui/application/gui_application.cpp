@@ -4048,6 +4048,24 @@ void GuiApplication::SyncMainWindow() {
                       << '\0' << is_connected(connection.remote_id)
                       << '\n';
   }
+  // Decode (and cache) a saved preview at the current card size.
+  const auto load_preview =
+      [&](const std::filesystem::path& image_path) -> std::optional<slint::Image> {
+    if (!save_previews || image_path.empty()) return std::nullopt;
+    const auto path = image_path.string();
+    auto cached = ui_->recent_preview_images.find(path);
+    if (cached == ui_->recent_preview_images.end()) {
+      std::vector<unsigned char> rgba;
+      int image_width = 0, image_height = 0;
+      if (!thumbnail_->DecodeImage(image_path, preview_size.width, preview_size.height,
+                                   &rgba, &image_width, &image_height))
+        return std::nullopt;
+      slint::SharedPixelBuffer<slint::Rgba8Pixel> pixels(image_width, image_height);
+      std::memcpy(pixels.begin(), rgba.data(), rgba.size());
+      cached = ui_->recent_preview_images.emplace(path, slint::Image(std::move(pixels))).first;
+    }
+    return cached->second;
+  };
   {
     // Favorites keep their place even without a history entry.
     std::vector<ui::RecentConnection> favorites;
@@ -4071,8 +4089,14 @@ void GuiApplication::SyncMainWindow() {
       item.online = device_presence_cache_.IsOnline(member.id);
       item.connected = is_connected(member.id);
       item.favorite = true;
+      if (const auto preview = load_preview(source.image_path)) {
+        item.thumbnail = *preview;
+        item.has_thumbnail = true;
+      }
       favorite_signature << member.id << '\0' << std::string(item.display_name) << '\0'
-                         << item.online << item.connected << '\n';
+                         << item.online << item.connected << '\0'
+                         << source.image_path.string() << '\0' << item.has_thumbnail << '\0'
+                         << preview_size.width << ':' << preview_size.height << '\n';
       favorites.push_back(std::move(item));
     }
     std::stable_partition(favorites.begin(), favorites.end(),
