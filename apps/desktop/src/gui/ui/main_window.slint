@@ -459,7 +459,7 @@ export struct SupportChatEntry {
 
 export component MainWindow inherits Window {
     title: root.window-title;
-    out property <string> window-title: root.gallery-mode ? "TechBench Remote Support " + GalleryStrings.texts[54] : "TechBench Remote Support";
+    out property <string> window-title: root.gallery-mode ? "CrossDesk " + GalleryStrings.texts[54] : "CrossDesk";
     icon: @image-url("../../../resources/linux/crossdesk_256x256.png");
     preferred-width: root.minimum-window-width;
     preferred-height: root.minimum-window-height;
@@ -3990,7 +3990,7 @@ export component MainWindow inherits Window {
             width: min(480px, parent.width - 40px);
             height: min(416px, parent.height - 32px);
             title: UiStrings.release-notes;
-            header-status: "TechBench Remote Support " + root.current-version;
+            header-status: "CrossDesk " + root.current-version;
             close-label: MessageStrings.close;
             close => { root.dismiss-release-welcome(); }
             VerticalLayout {
@@ -4117,7 +4117,7 @@ export component MainWindow inherits Window {
                                 image-fit: contain;
                             }
                             Text {
-                                text: "TechBench Remote Support"; font-size: 16px; font-weight: 600;
+                                text: "CrossDesk"; font-size: 16px; font-weight: 600;
                                 color: WorkbenchStyle.text; vertical-alignment: center;
                             }
                             Text {
@@ -4176,8 +4176,6 @@ export component MainWindow inherits Window {
                     }
                     VerticalLayout {
                         spacing: 5px;
-                        // custom: GPL-3.0 attribution of the upstream project
-                        Text { text: "Based on CrossDesk, free software under the GPL-3.0 license."; color: WorkbenchStyle.muted; font-size: 11px; wrap: word-wrap; }
                         Text { text: UiStrings.copyright; color: WorkbenchStyle.muted; font-size: 11px; wrap: word-wrap; }
                         Text { text: UiStrings.license; color: WorkbenchStyle.muted; font-size: 11px; wrap: word-wrap; }
                     }
