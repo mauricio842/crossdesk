@@ -121,6 +121,27 @@ export class DeviceStore {
     }
     throw new Failure(purpose === "unlock" ? "UNLOCK_CREDENTIAL_REQUIRED" : "AUTH_REQUIRED");
   }
+  // custom: technician permission, one per server.
+  private async operatorEntry(server: string, port: number) {
+    try {
+      const { AsyncEntry } = await import("@napi-rs/keyring");
+      const account = createHash("sha256")
+        .update(JSON.stringify([this.directory, server, port, "operator"])).digest("hex");
+      return new AsyncEntry("crossdesk-mcp", account, { linux: { store: "secret-service" } });
+    } catch { throw new Failure("CREDENTIAL_STORE_UNAVAILABLE"); }
+  }
+  async operatorSecret(server: string, port: number): Promise<string | undefined> {
+    const entry = await this.operatorEntry(server, port);
+    try { return (await entry.getPassword()) ?? undefined; }
+    catch { throw new Failure("CREDENTIAL_STORE_UNAVAILABLE"); }
+  }
+  async saveOperatorSecret(server: string, port: number, secret: string | undefined) {
+    const entry = await this.operatorEntry(server, port);
+    try {
+      if (secret !== undefined) await entry.setPassword(secret);
+      else if (await entry.getPassword() !== null) await entry.deletePassword();
+    } catch { throw new Failure("CREDENTIAL_STORE_UNAVAILABLE"); }
+  }
   async save(d: Device, password?: string, unlockSecret?: string, update: "device" | "unlock" = "device") {
     parse(deviceSchema, d);
     if (unlockSecret !== undefined) parse(unlockPassword, unlockSecret);

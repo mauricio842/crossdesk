@@ -100,6 +100,7 @@ export class NativeClient {
   unlockSupported = false;
   viewerInputSupported = false;
   sequenceSupported = false;
+  operatorSupported = false;
   waitAfterFrameSupported = false;
   private child: ChildProcess;
   private pending = new Map<number, Pending>();
@@ -148,6 +149,7 @@ export class NativeClient {
     mode: string,
     display: number,
     signal?: AbortSignal,
+    permission?: string,
   ): Promise<Data> {
     if (Buffer.byteLength(password) > 256 || /[\0\r\n]/.test(password))
       throw new Failure("INVALID_CREDENTIAL");
@@ -167,10 +169,14 @@ export class NativeClient {
         !hello.video_protocols?.includes(this.videoOptions.decode_path === "minirtc" ? "nv12/1" : "h264-annexb/1") ||
         !hello.video_decoders?.includes(this.videoOptions.decoder))
       throw new Failure("NATIVE_PROTOCOL_MISMATCH");
-    const secret = Buffer.from(password + "\n");
+    this.operatorSupported = hello.operator_sign_in === true;
+    // custom: the technician permission uses the same private channel.
+    const proof = this.operatorSupported && permission ? permission + "\n" : "";
+    const secret = Buffer.from(password + "\n" + proof);
     password = "";
     (this.child.stdio[3] as Writable).end(secret, () => secret.fill(0));
-    return this.request("connect", { device, mode, display, ...this.videoOptions }, 7000, signal);
+    return this.request("connect", { device, mode, display, ...this.videoOptions,
+      ...(proof ? { operator_token: true } : {}) }, 7000, signal);
   }
   request(
     method: string,

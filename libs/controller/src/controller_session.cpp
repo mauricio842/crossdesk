@@ -39,6 +39,21 @@ void ControllerSession::Connection(MiniRtcConnectionStatus s, const char *, size
   auto &session = *static_cast<ControllerSession *>(p);
   session.Enqueue({1, s, {}});
 }
+// custom: why the server refused the connection. It arrives before the status
+// notification, which only knows "unavailable".
+void ControllerSession::SignalMessage(const char *data, size_t n, void *p) {
+  try {
+    if (!data || !n || n > 65536) return;
+    const auto j = json::parse(data, data + n, nullptr, false);
+    if (!j.is_object() || j.value("type", json{}) != "user_join_transmission" ||
+        j.value("status", json{}) != "failed")
+      return;
+    const auto code = j.value("error_code", json{});
+    if (code == "OPERATOR_SIGN_IN_REQUIRED" || code == "OPERATOR_DEVICE_NOT_ALLOWED")
+      static_cast<ControllerSession *>(p)->Enqueue({6, 0, code.get<std::string>()});
+  } catch (...) {
+  }
+}
 void ControllerSession::Data(const char *data, size_t n, const char *, size_t,
                              const char *stream, size_t sn, void *p) {
   auto &session = *static_cast<ControllerSession *>(p);
@@ -103,6 +118,7 @@ MiniRtcParams ControllerSession::Parameters() {
       MiniRtcVideoDegradationPreference::MaintainResolution;
   p.on_signal_status = Signal;
   p.on_connection_status = Connection;
+  p.on_signal_message = SignalMessage;
   p.on_net_status_report = Network;
   p.on_receive_data_buffer = Data;
   p.on_receive_video_frame = Video;
@@ -229,6 +245,17 @@ void ControllerSession::Tick() {
         }
         client_id_ = e.data;
         state_ = "connecting";
+        // custom: prove the technician's sign-in before asking to join.
+        if (!options_.operator_token.empty()) {
+          const auto proof = json{{"type", "operator_token"},
+                                  {"token", options_.operator_token}}.dump();
+          std::fill(options_.operator_token.begin(), options_.operator_token.end(), '\0');
+          options_.operator_token.clear();
+          if (MiniRtcSendSignalMessage(peer_, proof.data(), proof.size()) != 0) {
+            Fail("join_request_failed");
+            break;
+          }
+        }
         const auto join = device_ + "@" + password_;
         if (MiniRtcJoinConnection(peer_, join.c_str()) != 0)
           Fail("join_request_failed");
@@ -259,6 +286,9 @@ void ControllerSession::Tick() {
         Fail(Connected() ? "connection_lost" : "connection_failed");
       else if (e.code == MiniRtcConnectionClosed || e.code == MiniRtcConnectionDisconnected)
         Fail("remote_disconnected");
+    } else if (e.kind == 6) {
+      Fail(e.data == "OPERATOR_DEVICE_NOT_ALLOWED" ? "operator_device_not_allowed"
+                                                   : "operator_sign_in_required");
     } else if ((e.kind == 4 || e.kind == 5) && Connected()) {
       if (files_) files_->Receive(e.data.data(), e.data.size(), e.kind == 5);
     } else if (e.kind == 3 && Connected()) {

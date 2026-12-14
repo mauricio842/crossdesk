@@ -59,6 +59,7 @@ root.innerHTML = `
       </fieldset>
       <button id="connect" type="button" class="primary" disabled><span id="connect-label">Authorize and connect</span>${icon("arrow")}</button>
       <p class="privacy">The password is never sent to the Agent chat.</p>
+      <p class="privacy"><button type="button" id="operator-open" class="quiet">Technician sign-in</button></p>
     </div>
     <div id="session-card" hidden>
       <div class="device-card"><div class="device-icon">${icon("monitor")}</div><div class="device-identity"><strong id="session-device">Remote computer</strong><span id="session-platform">Connected</span></div></div>
@@ -108,6 +109,20 @@ root.innerHTML = `
     <label for="unlock-password">Lock screen password</label><input id="unlock-password" type="password" autocomplete="off" maxlength="256" required autofocus>
     <div class="checks"><label><input id="unlock-remember" type="checkbox"><span>Save the password and allow automatic unlock<small>Stored separately in this computer’s credential store</small></span></label></div>
     <div class="unlock-buttons"><button id="unlock-submit" class="primary" type="submit">Unlock</button><button id="unlock-cancel" type="button">Cancel unlock</button></div>
+  </form>
+</dialog>
+<dialog id="operator-dialog" class="unlock-dialog" aria-labelledby="operator-title" aria-describedby="operator-note">
+  <div class="unlock-dialog-header"><h2 id="operator-title">Technician sign-in</h2><button id="operator-close" type="button" aria-label="Close sign-in dialog">×</button></div>
+  <p id="operator-note"></p>
+  <form id="operator-form">
+    <div id="operator-password-step">
+      <label for="operator-username">Dashboard username</label><input id="operator-username" autocomplete="off" maxlength="128" spellcheck="false">
+      <label for="operator-password">Dashboard password</label><input id="operator-password" type="password" autocomplete="off" maxlength="256">
+      <label for="operator-devices">Device IDs Claude may control</label><input id="operator-devices" autocomplete="off" placeholder="For example: 123456789, 987654321">
+    </div>
+    <div id="operator-code-step" hidden><label for="operator-code">Code from your authenticator app</label><input id="operator-code" autocomplete="off" maxlength="64"></div>
+    <p id="operator-message" role="status"></p>
+    <div class="unlock-buttons"><button id="operator-submit" class="primary" type="submit">Sign in</button><button id="operator-sign-out" type="button" hidden>Sign out</button></div>
   </form>
 </dialog>
 <div id="unlock-toast" class="unlock-toast" role="status" hidden><div><strong id="unlock-toast-title"></strong><p id="unlock-toast-message"></p></div><button id="unlock-toast-close" type="button" aria-label="Close unlock message">×</button></div>`;
@@ -170,6 +185,9 @@ const messages: Record<string, string> = {
   cli_identity_not_supported: "The server does not support CLI identities. Update the server.",
   join_request_failed: "Could not send the connection request. Check the server connection.",
   incorrect_password: "Wrong access password. Enter it again.",
+  OPERATOR_SIGN_IN_REQUIRED: "A technician must sign in first. Use “Technician sign-in” in the browser panel.",
+  OPERATOR_DEVICE_NOT_ALLOWED: "This sign-in does not include that device. Add it in the dashboard (Administrators → Remote control sign-in) or sign in again.",
+  OPERATOR_SERVER_UNAVAILABLE: "The server did not answer. Check your network and try again.",
   device_not_found: "The device ID is invalid or expired. Check the device ID.",
   device_offline_or_unavailable: "The remote device is unavailable. Check that it is online.",
   connection_timeout: "Timed out waiting for the remote device. Check the device and the network.",
@@ -204,6 +222,85 @@ const messages: Record<string, string> = {
 function text(id: string, value: string) {
   if (element(id).textContent !== value) element(id).textContent = value;
 }
+// custom: technician sign-in. It lives in the local browser panel only, so the
+// password and the code never pass through the Agent's program.
+let operatorStep = "password", operatorBusy = false;
+const operatorMessages: Record<string, string> = {
+  failed: "Wrong username or password.",
+  invalid_code: "Wrong code. Try again.",
+  expired: "The sign-in expired. Enter your password again.",
+  setup_required: "Set up two-step sign-in in the dashboard first.",
+  signed_out: "Signed out.",
+  signed_out_locally: "Signed out on this computer, but the server did not answer. Revoke it in the dashboard too.",
+};
+function renderOperator(result: Data, message = "") {
+  const signedIn = result.signed_in === true;
+  operatorStep = result.step ?? "password";
+  element("operator-password-step").hidden = signedIn || operatorStep !== "password";
+  element("operator-code-step").hidden = signedIn || operatorStep !== "code";
+  element("operator-submit").hidden = signedIn;
+  element("operator-sign-out").hidden = !signedIn;
+  text("operator-submit", operatorStep === "code" ? "Verify" : "Sign in");
+  text("operator-note", signedIn
+    ? `Signed in as ${result.username} until ${new Date(result.expires_at * 1000).toLocaleDateString("en-US")}. Claude can only start connections to the devices you chose.`
+    : "For TechBench staff. Claude gets its own permission for 90 days, only for the devices listed here. You can revoke it in the dashboard.");
+  text("operator-message", message || (result.status === "blocked"
+    ? `Too many attempts. Try again in ${result.minutes} min.`
+    : result.status ? operatorMessages[result.status] ?? "Could not sign in. Try again." : ""));
+  text("operator-open", signedIn ? `Technician: ${result.username}` : "Technician sign-in");
+}
+async function operatorRun(name: string, args: Data = {}) {
+  if (operatorBusy) return;
+  operatorBusy = true;
+  for (const id of ["operator-submit", "operator-sign-out"]) element<HTMLButtonElement>(id).disabled = true;
+  try { renderOperator(await invoke(name, args)); }
+  catch (error) {
+    const code = error instanceof Error ? error.message : "";
+    renderOperator({ signed_in: name === "operator_sign_out", step: "password", ...(name === "operator_sign_out" ? operatorSaved : {}) },
+      messages[code] ?? "Could not complete the sign-in. Try again.");
+  } finally {
+    input("operator-password").value = input("operator-code").value = "";
+    operatorBusy = false;
+    for (const id of ["operator-submit", "operator-sign-out"]) element<HTMLButtonElement>(id).disabled = false;
+  }
+}
+let operatorSaved: Data = {};
+const operatorServer = () => ({ server: input("server").value, port: Number(input("port").value) });
+async function operatorRefresh() {
+  if (CROSSDESK_APPS) return;
+  operatorSaved = await invoke("operator_status", operatorServer());
+  renderOperator(operatorSaved);
+}
+element("operator-open").onclick = async () => {
+  const ids = new Set(savedDevices.map((d) => String(d.device_id)));
+  const typed = input("device-id").value.replace(/\s/g, "");
+  if (/^\d{9}$/.test(typed)) ids.add(typed);
+  if (!input("operator-devices").value) input("operator-devices").value = [...ids].join(", ");
+  try { await operatorRefresh(); } catch (error) { renderOperator({}, messages[error instanceof Error ? error.message : ""] ?? ""); }
+  element<HTMLDialogElement>("operator-dialog").showModal();
+};
+element("operator-close").onclick = () => element<HTMLDialogElement>("operator-dialog").close();
+element<HTMLDialogElement>("operator-dialog").onclose = () => {
+  input("operator-password").value = input("operator-code").value = "";
+};
+element("operator-sign-out").onclick = () => { void operatorRun("operator_sign_out", operatorServer()); };
+element<HTMLFormElement>("operator-form").onsubmit = (event) => {
+  event.preventDefault();
+  if (operatorStep === "code") {
+    const code = input("operator-code").value.trim();
+    if (code) void operatorRun("operator_verify", { code });
+    return;
+  }
+  const device_ids = [...new Set(input("operator-devices").value.split(/[^0-9]+/).filter(Boolean))];
+  if (!device_ids.length || device_ids.some((id) => id.length !== 9)) {
+    text("operator-message", "Enter at least one 9-digit device ID, separated by commas.");
+    return;
+  }
+  const username = input("operator-username").value.trim(), password = input("operator-password").value;
+  if (!username || !password) { text("operator-message", "Enter your username and password."); return; }
+  void operatorRun("operator_sign_in", { ...operatorServer(), username, password, device_ids });
+};
+if (CROSSDESK_APPS) element("operator-open").hidden = true;
 function platformName(platform?: string) {
   return ({ macos: "macOS", windows: "Windows", linux: "Linux", android: "Android", ios: "iOS" } as Record<string, string>)[platform ?? ""] ?? "Remote computer";
 }
@@ -879,6 +976,7 @@ async function ready(next: Data) {
   await devices();
   started = true;
   element<HTMLButtonElement>("connect").disabled = false;
+  void operatorRefresh().catch(() => {});
   await poll();
 }
 async function start() {

@@ -17,6 +17,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { Failure, token, equal, failure, type BrowserLaunch, type Data } from "./common.js";
 import { Sessions, type View } from "./sessions.js";
 import { uiAction } from "./ui-actions.js";
+import type { OperatorAction } from "./operator.js";
 import { displayEnvironment } from "./environment.js";
 import { browserNextStep, type BrowserHost } from "./browser-host.js";
 
@@ -330,8 +331,15 @@ export class BrowserPanel {
       const name = req.url?.match(
         /^\/api\/(ready|devices|status|connect|video_open|control|unlock|recovery|input|audio|display)$/,
       )?.[1];
-      if (!name) throw new Failure("UNKNOWN_ACTION");
       const { view_id, ...args } = body;
+      // custom: signing in happens only here, never through the Agent's host.
+      const operator = req.url?.match(/^\/api\/(operator_(?:status|sign_in|verify|sign_out))$/)?.[1];
+      if (operator) {
+        this.respond(res, 200, await this.sessions.operator.action(
+          this.sessions.view(view_id).id, operator as OperatorAction, args));
+        return;
+      }
+      if (!name) throw new Failure("UNKNOWN_ACTION");
       const controller = new AbortController();
       res.once("close", () => {
         if (!res.writableEnded) controller.abort();

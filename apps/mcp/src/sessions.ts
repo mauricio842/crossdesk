@@ -16,10 +16,13 @@ import {
 import { DeviceStore, type Device } from "./store.js";
 import { nativeBinary, NativeClient } from "./native.js";
 import { displayEnvironment } from "./environment.js";
+import { Operator } from "./operator.js";
 
 // Keep the public error categories while exposing only known native reasons.
 const connectionErrors = new Map<string, string>([
   ["incorrect_password", "AUTH_FAILED"],
+  ["operator_sign_in_required", "OPERATOR_SIGN_IN_REQUIRED"],
+  ["operator_device_not_allowed", "OPERATOR_DEVICE_NOT_ALLOWED"],
   ["signaling_timeout", "CONNECTION_TIMEOUT"],
   ["connection_timeout", "CONNECTION_TIMEOUT"],
   ["signaling_login_failed", "CONNECTION_FAILED"],
@@ -103,12 +106,15 @@ export class Sessions {
   private connectionDone = new Set<Promise<void>>();
   private closing = false;
   private binary?: Promise<string>;
+  readonly operator: Operator;  // custom: technician sign-in
   constructor(
     readonly store: DeviceStore,
     readonly policy: Panel,
     private nativePath?: string,
     private videoOptions?: VideoOptions,
-  ) {}
+  ) {
+    this.operator = new Operator(store);
+  }
   choose(apps: boolean, preferHostBrowser = false): View["panel"] {
     if (this.policy === "apps" && !apps) throw new Failure("PANEL_UNSUPPORTED");
     if (this.policy !== "auto") return this.policy;
@@ -355,7 +361,7 @@ export class Sessions {
       } catch (error) {
         s.status = { ...s.status, state: "failed", control: false, recovery_error: failure(error) };
         if (signal.aborted || this.closing || !s.recoveryEnabled ||
-            ["AUTH_REQUIRED", "AUTH_FAILED", "DEVICE_ALIAS_CONFLICT", "CANCELLED"].includes(failure(error).code) ||
+            ["AUTH_REQUIRED", "AUTH_FAILED", "OPERATOR_SIGN_IN_REQUIRED", "OPERATOR_DEVICE_NOT_ALLOWED", "DEVICE_ALIAS_CONFLICT", "CANCELLED"].includes(failure(error).code) ||
             failure(error).reason === "tls_certificate_error") break;
       }
     }
@@ -574,6 +580,8 @@ export class Sessions {
         mode,
         display,
         signal,
+        // Without a credential store the server decides whether it is needed.
+        (await this.operator.permission(d.server, d.port).catch(() => undefined))?.token,
       );
       password = "";
       if (mode === "control" && !initialControl)
@@ -1221,6 +1229,7 @@ export class Sessions {
   }
   async close() {
     this.closing = true;
+    this.operator.close();
     for (const controller of this.connecting) controller.abort();
     const pending = [...this.connectionDone];
     const results = await Promise.allSettled([...this.active.keys()].map((id) => this.disconnect(id)));

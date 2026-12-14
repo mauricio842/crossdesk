@@ -60,6 +60,7 @@ struct SessionOptions {
   int quality = 2, max_bitrate_bps = 6000000;
   bool hardware_acceleration = false;
   std::chrono::seconds timeout{30};
+  std::string operator_token;  // custom: technician sign-in of the MCP
 };
 // All public methods except the destructor run on one owner thread. Call Tick
 // regularly. Library callbacks only enqueue bounded events or copy one frame.
@@ -120,6 +121,7 @@ private:
   void Preview();
   static void Signal(MiniRtcSignalStatus, const char *, size_t, void *);
   static void Connection(MiniRtcConnectionStatus, const char *, size_t, void *);
+  static void SignalMessage(const char *, size_t, void *);  // custom
   static void Data(const char *, size_t, const char *, size_t, const char *,
                    size_t, void *);
   static void Audio(const char *, size_t, const char *, size_t,

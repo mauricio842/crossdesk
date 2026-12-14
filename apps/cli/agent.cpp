@@ -881,6 +881,7 @@ private:
                    {"video_transport", "loopback-websocket/1"},
                    {"terminal_protocol", "ansi/1"},
                    {"unlock_protocol", "password/1"},
+                   {"operator_sign_in", true},
                    {"viewer_input_protocol", "events/1"},
                    {"action_completion", "submitted"},
                    {"action_sequence_protocol", "sequence/1"},
@@ -896,7 +897,7 @@ private:
         throw std::invalid_argument("HELLO_REQUIRED");
       if (method == "connect") {
         Fields(j, {"id", "method", "device", "display", "mode",
-                    "decode_path", "decoder"});
+                    "decode_path", "decoder", "operator_token"});
         if (connected_once_)
           throw std::invalid_argument("NEW_PROCESS_REQUIRED");
         const auto device = String(j, "device", 9);
@@ -918,10 +919,14 @@ private:
         decoder_ = decoder;
         options_.hardware_acceleration = decoder != "software";
         auto password = Password();
+        // custom: the technician's permission follows on the same channel.
+        auto options = options_;
+        if (j.contains("operator_token") && j["operator_token"] == true)
+          options.operator_token = Password();
         connected_once_ = true;
         paused_ = false;
         allowed_ = mode == "control";
-        session_.Connect(options_, device, std::move(password));
+        session_.Connect(std::move(options), device, std::move(password));
         session_.SetControl(allowed_);
       } else if (method == "screenshot" || method == "preview") {
         CaptureFrame(j, id, method == "preview");
