@@ -20,6 +20,7 @@ class ConnectionAuthState {
     bool validating = false;
     bool checking_delivery = false, received = false, unresponsive = false;
     bool incorrect_password = false;
+    bool sign_in_required = false;  // custom: no technician signed in
     MiniRtcJoinFailureKind error = MiniRtcJoinFailureKind::Unknown;
     int retry_after = 0;
   };
@@ -42,6 +43,8 @@ class ConnectionAuthState {
     state_ = {};
     state_.error = failure.kind;
     state_.unresponsive = reply.value("error_code", "") == "REMOTE_UNRESPONSIVE";
+    state_.sign_in_required =
+        reply.value("error_code", "") == "OPERATOR_SIGN_IN_REQUIRED";
     state_.incorrect_password =
         failure.kind == MiniRtcJoinFailureKind::AuthenticationFailed;
     state_.password_required =

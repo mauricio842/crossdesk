@@ -156,7 +156,7 @@ class ConfigCenter {
 
   LANGUAGE language_ = LANGUAGE::ENGLISH;  // custom: English by default
   CONNECTION_MODE connection_mode_ = CONNECTION_MODE::DEVICE_ID;
-  bool enable_ip_direct_ = true;
+  bool enable_ip_direct_ = false;  // custom: always off
   std::atomic<bool> desktop_realtime_rate_control_{false};
   VIDEO_ENCODE_FORMAT video_encode_format_ = VIDEO_ENCODE_FORMAT::H264_H265;
   TURN_MODE turn_mode_ = TURN_MODE::AUTO_UDP_TCP;

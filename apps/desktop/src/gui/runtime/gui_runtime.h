@@ -258,6 +258,14 @@ class GuiRuntime : protected gui_detail::GuiState {
   std::mutex support_mutex_;
   std::deque<nlohmann::json> support_events_;
   void QueueSupportMessage(const nlohmann::json& message);
+  // custom: technician sign-in replies (crossdesk-server operator_access.h).
+  std::mutex operator_mutex_;
+  std::deque<nlohmann::json> operator_events_;
+  static bool IsOperatorMessage(const std::string& type) {
+    return type == "operator_login" || type == "operator_verify" ||
+           type == "operator_status";
+  }
+  void QueueOperatorMessage(const nlohmann::json& message);
   std::string BuildHostInformation(bool advertise_trust = false,
       const std::vector<DisplayResolutionPreference>& preferences = {});
   void AnnounceHostCapabilities(const std::string& id);

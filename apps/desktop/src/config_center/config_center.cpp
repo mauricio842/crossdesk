@@ -151,7 +151,9 @@ int ConfigCenter::Load(LoadMode mode) {
   language_ = LanguageFromSetting(
       ini_->GetLongValue(section_, "language", LanguageSettingValue(language_)));
 
-  enable_ip_direct_ = ini_->GetBoolValue(section_, "enable_ip_direct", true);
+  // custom: direct IP connections never reach the server, so technician
+  // sign-in could not protect them. An older setting is ignored.
+  enable_ip_direct_ = false;
   connection_mode_ =
       enable_ip_direct_ &&
               std::strcmp(ini_->GetValue(section_, "connection_mode", "id"), "ip") == 0
@@ -542,6 +544,7 @@ int ConfigCenter::SetConnectionMode(CONNECTION_MODE mode) {
 }
 
 int ConfigCenter::SetIpDirectEnabled(bool enabled) {
+  if (enabled) return -1;  // custom: see Load
   if (enabled == enable_ip_direct_) return 0;
   const auto mode = enabled ? connection_mode_ : CONNECTION_MODE::DEVICE_ID;
   // Persist availability and the fallback mode together, so a failed save

@@ -165,6 +165,20 @@ void PeerEventHandler::OnSignalMessage(const char* message, size_t size,
     runtime->QueueAccessMessage(j);
     return;
   }
+  // custom: technician sign-in replies take the same path as support chat.
+  if (GuiRuntime::IsOperatorMessage(type)) {
+#ifdef _WIN32
+    if (runtime->unattended_host_) {
+      if (runtime->local_host_)
+        runtime->local_host_->Send({{"op", "signal"}, {"message", s}});
+      if (runtime->support_channel_)
+        runtime->support_channel_->Send({{"op", "signal"}, {"message", s}});
+      return;
+    }
+#endif
+    runtime->QueueOperatorMessage(j);
+    return;
+  }
   // custom: support chat. The headless unattended host forwards it to the
   // signed-in user's GUI, which shows the conversation.
   if (type == "support_message" || type == "support_message_ack" ||

@@ -2481,6 +2481,33 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
   // custom: attended access requests.
   main->on_connection_request_access([this] { RequestAccess(); });
   main->on_access_request_respond([this](bool accept) { RespondAccessRequest(accept); });
+  // custom: technician sign-in.
+  main->on_operator_show([this] {
+    operator_retry_remote_.clear();
+    ShowOperatorSignIn("");
+  });
+  main->on_operator_close([this] {
+    operator_open_ = false;
+    operator_code_step_ = false;
+    operator_deadline_.reset();
+    if (!operator_retry_remote_.empty())
+      DisconnectSession(std::exchange(operator_retry_remote_, {}));
+  });
+  main->on_operator_sign_in([this](slint::SharedString user, slint::SharedString password) {
+    if (operator_deadline_) return;
+    SendOperator({{"type", "operator_login"},
+                  {"kind", "desktop"},
+                  {"username", std::string(user)},
+                  {"password", std::string(password)},
+                  {"label", GetHostName()}});
+  });
+  main->on_operator_verify([this](slint::SharedString code) {
+    if (operator_deadline_) return;
+    SendOperator({{"type", "operator_verify"}, {"code", std::string(code)}});
+  });
+  main->on_operator_sign_out([this] {
+    if (!operator_deadline_) SendOperator({{"type", "operator_logout"}});
+  });
   // custom: support chat.
   main->set_support_messages(ui_->support_model);
   main->on_support_send([this](slint::SharedString text, slint::SharedString name) {
@@ -3227,6 +3254,7 @@ void GuiApplication::Tick() {
   SyncConnectionDialog();
   SyncAccessRequests();  // custom
   SyncSupportChat();  // custom
+  SyncOperator();  // custom
   SyncPlatformDialogs();
   // A background or obstructed launch must not consume the first presentation.
   if (ui_->main->get_release_welcome_pending() &&
@@ -4236,6 +4264,8 @@ void GuiApplication::SyncConnectionDialog() {
     text = localization::join_checking[localization_language_index_];
   } else if (pending && auth.received) {
     text = localization::join_received[localization_language_index_];
+  } else if (auth.sign_in_required) {
+    text = "Only signed-in TechBench technicians can connect to other computers.";
   } else if (auth.error == MiniRtcJoinFailureKind::Throttled) {
     text = localization::connection_auth_throttled[localization_language_index_];
   } else if (auth.error == MiniRtcJoinFailureKind::Busy) {
@@ -4255,6 +4285,8 @@ void GuiApplication::SyncConnectionDialog() {
     text += "\n" + std::string(retry_text);
   }
 
+  // custom: offer the sign-in once per attempt, then connect again by itself.
+  if (auth.sign_in_required && PromptOperator(props)) return;
   // custom: ask the remote user right away when no password is saved. The
   // password can still be typed while waiting.
   if (password_required && !auth.validating && !auth.incorrect_password &&
@@ -8154,6 +8186,9 @@ std::string GuiApplication::AccessText(const char* key) const {
        "El equipo remoto no está disponible.", "远程设备不可用。"},
       {"failed", "Could not send the request.", "No se pudo enviar la solicitud.",
        "无法发送请求。"},
+      {"sign_in_required", "Only signed-in TechBench technicians can connect.",
+       "Solo los técnicos de TechBench con sesión iniciada pueden conectarse.",
+       "仅限已登录的 TechBench 技术人员连接。"},
       {"title", "Remote access request", "Solicitud de acceso remoto",
        "远程访问请求"},
       {"accept", "Accept", "Aceptar", "接受"},
@@ -8238,6 +8273,9 @@ void GuiApplication::SyncAccessRequests() {
         props->rejoin_ = true;
         need_to_rejoin_ = true;
       }
+    } else if (result.status == "sign_in_required") {
+      if (!PromptOperator(FindRemoteSession(remote)))
+        access_notice_[remote] = result.status;
     } else if (!result.status.empty()) {
       access_notice_[remote] = result.status;
     }
@@ -8305,6 +8343,148 @@ void GuiApplication::SyncAccessRequests() {
     window->set_access_request_accept_label(UiText(AccessText("accept")));
     window->set_access_request_reject_label(UiText(AccessText("reject")));
   }
+}
+
+// ---- custom: technician sign-in ---------------------------------------------
+
+void GuiApplication::SendOperator(nlohmann::json message) {
+  const bool waits = message.value("type", std::string()) != "operator_status";
+  const bool sent = SendSupportSignal(message.dump(
+      -1, ' ', false, nlohmann::json::error_handler_t::replace));
+  if (!waits) return;
+  if (sent) {
+    operator_deadline_ = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+    operator_status_ = "Please wait…";
+  } else {
+    operator_deadline_.reset();
+    operator_status_ = "Not connected to the server. Try again in a moment.";
+  }
+}
+
+void GuiApplication::ShowOperatorSignIn(const std::string& status) {
+  operator_open_ = true;
+  operator_code_step_ = false;
+  operator_deadline_.reset();
+  operator_status_ = status;
+  ShowMainWindow();
+}
+
+// A connection was refused because nobody is signed in: offer the sign-in once
+// and connect again by itself afterwards.
+bool GuiApplication::PromptOperator(const std::shared_ptr<RemoteSession>& session) {
+  if (!session || operator_prompted_.lock() == session) return false;
+  operator_prompted_ = session;
+  operator_retry_remote_ = session->remote_id_;
+  operator_signed_in_ = false;
+  show_connection_status_window_ = false;
+  ShowOperatorSignIn("Sign in to connect to other computers.");
+  return true;
+}
+
+void GuiApplication::SyncOperator() {
+  if (!ui_) return;
+  const auto now = std::chrono::steady_clock::now();
+  const auto& main = ui_->main;
+  std::deque<nlohmann::json> events;
+  {
+    std::lock_guard lock(operator_mutex_);
+    events.swap(operator_events_);
+  }
+  const auto wait_text = [](const nlohmann::json& reply) {
+    const int minutes = (std::max(reply.value("retry_after", 60), 1) + 59) / 60;
+    return "Too many attempts. Try again in " + std::to_string(minutes) + " min.";
+  };
+  for (const auto& event : events) {
+    try {
+      const auto type = event.value("type", std::string());
+      const auto status = event.value("status", std::string());
+      if (type == "operator_status") {
+        operator_status_attempts_ = 0;
+        operator_next_status_ = now + std::chrono::hours(1);
+        operator_signed_in_ = event.value("signed_in", false);
+        operator_name_ = event.value("username", std::string()).substr(0, 64);
+        operator_expires_ = event.value("expires_at", int64_t{0});
+        if (operator_deadline_ && !operator_code_step_) {
+          operator_deadline_.reset();  // reply to a sign-out
+          operator_status_.clear();
+        }
+        continue;
+      }
+      operator_deadline_.reset();
+      if (type == "operator_login") {
+        operator_code_step_ = status == "code_required";
+        operator_status_ =
+            operator_code_step_ ? "Enter the 6-digit code from your authenticator app."
+            : status == "blocked" ? wait_text(event)
+            : status == "setup_required"
+                ? "Set up two-step sign-in first: open cd.techbench.net and sign in there."
+            : status == "device_key_required"
+                ? "This computer is not registered with the server yet. Restart CrossDesk."
+                : "Wrong username or password.";
+      } else if (status == "signed_in") {
+        operator_code_step_ = false;
+        operator_signed_in_ = true;
+        operator_name_ = event.value("username", std::string()).substr(0, 64);
+        operator_expires_ = event.value("expires_at", int64_t{0});
+        operator_status_.clear();
+        LOG_INFO("Technician signed in");
+        if (!operator_retry_remote_.empty()) {
+          operator_open_ = false;
+          operator_prompted_.reset();
+          ConnectFromUi(std::exchange(operator_retry_remote_, {}));
+        }
+      } else {
+        if (status != "invalid_code") operator_code_step_ = false;
+        operator_status_ = status == "invalid_code" ? "Wrong code. Try again."
+                           : status == "blocked"    ? wait_text(event)
+                           : status == "expired"
+                               ? "The sign-in expired. Enter your password again."
+                               : "Could not sign in. Try again.";
+      }
+    } catch (const std::exception&) {
+      // Malformed server input is ignored.
+    }
+  }
+  if (operator_deadline_ && *operator_deadline_ <= now) {
+    operator_deadline_.reset();
+    operator_code_step_ = false;
+    operator_status_ = "The server did not answer. Try again.";
+  }
+
+  // Ask who is signed in after every connection to the server, then hourly.
+  const bool connected = signal_connected_.load() || SupportRelayActive();
+  if (connected && !operator_was_connected_) {
+    operator_status_attempts_ = 0;
+    operator_next_status_ = now + std::chrono::seconds(1);
+  }
+  operator_was_connected_ = connected;
+  if (connected && now >= operator_next_status_) {
+    // Servers without this feature never answer: do not keep asking.
+    operator_next_status_ = now + (++operator_status_attempts_ < 4
+                                       ? std::chrono::seconds(5)
+                                       : std::chrono::seconds(3600));
+    SendOperator({{"type", "operator_status"}});
+  }
+
+  std::string expires;
+  if (operator_expires_ > 0) {
+    const auto time = static_cast<std::time_t>(operator_expires_);
+    std::tm local{};
+#ifdef _WIN32
+    localtime_s(&local, &time);
+#else
+    localtime_r(&time, &local);
+#endif
+    char text[32];
+    if (std::strftime(text, sizeof(text), "%Y-%m-%d", &local)) expires = text;
+  }
+  main->set_operator_open(operator_open_);
+  main->set_operator_busy(operator_deadline_.has_value());
+  main->set_operator_code_step(operator_code_step_);
+  main->set_operator_signed_in(operator_signed_in_);
+  main->set_operator_name(UiText(operator_name_));
+  main->set_operator_expires(UiText(expires));
+  main->set_operator_status(UiText(operator_status_));
 }
 
 // custom: support chat with the support team (see crossdesk-server
@@ -8740,8 +8920,12 @@ void GuiApplication::SyncSupportChat() {
         } else if (op == "signal" && SupportRelayActive()) {
           const auto signal = nlohmann::json::parse(
               message.at("message").get<std::string>(), nullptr, false);
-          if (signal.is_object() && signal.contains("type") && signal["type"].is_string())
-            QueueSupportMessage(signal);
+          if (signal.is_object() && signal.contains("type") && signal["type"].is_string()) {
+            if (IsOperatorMessage(signal["type"].get<std::string>()))
+              QueueOperatorMessage(signal);
+            else
+              QueueSupportMessage(signal);
+          }
         }
       } catch (const std::exception&) {
       }

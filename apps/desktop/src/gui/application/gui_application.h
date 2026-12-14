@@ -126,6 +126,23 @@ private:
   std::map<std::string, AccessAttempt> access_attempts_;
   // Sessions that already asked automatically (one time each).
   std::map<std::string, const void*> access_auto_sent_;
+  // custom: technician sign-in (TechBench staff only). The server binds it to
+  // this device's key, so the program stores nothing.
+  void SyncOperator();
+  void SendOperator(nlohmann::json message);
+  void ShowOperatorSignIn(const std::string& status);
+  bool operator_open_ = false;
+  bool operator_signed_in_ = false;
+  bool operator_code_step_ = false;
+  bool operator_was_connected_ = false;
+  int operator_status_attempts_ = 0;
+  std::chrono::steady_clock::time_point operator_next_status_{};
+  std::optional<std::chrono::steady_clock::time_point> operator_deadline_;
+  std::string operator_name_, operator_status_;
+  int64_t operator_expires_ = 0;
+  std::string operator_retry_remote_;       // connect again after signing in
+  std::weak_ptr<RemoteSession> operator_prompted_;  // already offered
+  bool PromptOperator(const std::shared_ptr<RemoteSession>& session);
   // custom: support chat with the support team.
   struct SupportChatItem {
     int64_t id = 0;  // 0 while the server has not stored it yet

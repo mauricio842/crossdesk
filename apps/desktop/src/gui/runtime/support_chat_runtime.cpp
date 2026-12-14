@@ -12,6 +12,11 @@ void GuiRuntime::QueueSupportMessage(const nlohmann::json& message) {
   if (support_events_.size() < 64) support_events_.push_back(message);
 }
 
+void GuiRuntime::QueueOperatorMessage(const nlohmann::json& message) {
+  std::lock_guard lock(operator_mutex_);
+  if (operator_events_.size() < 16) operator_events_.push_back(message);
+}
+
 #ifdef _WIN32
 // Host side: chat requests from a GUI in another session go out on this
 // device's own signaling connection. Replies come back through
@@ -29,7 +34,8 @@ void GuiRuntime::TickSupportChannel() {
       if (!request.is_object() || !request.contains("type")) continue;
       const auto& type = request["type"];
       if (type == "support_message" || type == "support_history" ||
-          type == "support_image") {
+          type == "support_image" || type == "operator_logout" ||
+          (type.is_string() && IsOperatorMessage(type.get<std::string>()))) {
         if (MiniRtcSendSignalMessage(peer_, text.data(), text.size()) != 0)
           LOG_WARN("Could not forward a relayed support request");
       }
