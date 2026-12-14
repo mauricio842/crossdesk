@@ -25,7 +25,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 180
     env:
-      MACOSX_DEPLOYMENT_TARGET: "14.0"
+      MACOSX_DEPLOYMENT_TARGET: "13.0"
       EXPECTED_MACOS_SDK: "26.5"
     strategy:
       fail-fast: false
@@ -47,9 +47,9 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ~/.xmake/packages
-          key: "${{ runner.os }}-xmake-deps-custom-${{ matrix.arch }}-${{ github.run_id }}"
+          key: "${{ runner.os }}-xmake-deps-macos13-${{ matrix.arch }}-${{ github.run_id }}"
           restore-keys: |
-            ${{ runner.os }}-xmake-deps-custom-${{ matrix.arch }}-
+            ${{ runner.os }}-xmake-deps-macos13-${{ matrix.arch }}-
 
       - name: Checkout code
         uses: actions/checkout@v5
@@ -64,6 +64,9 @@ jobs:
           git apply --ignore-whitespace --verbose ../../patches/minirtc-security.patch
           grep -q "never fall back to plaintext" src/transport/ice_transport.cpp
           grep -q "check the server name on every platform" src/ws/ws_client.cpp
+          # This branch supports macOS 13; libyuv hardcodes the 14.0 minimum.
+          sed -i '' 's/DEPLOYMENT_TARGET=14\.0/DEPLOYMENT_TARGET=13.0/' thirdparty/libyuv/xmake.lua
+          grep -q "DEPLOYMENT_TARGET=13.0" thirdparty/libyuv/xmake.lua
 
       - name: Resolve version
         shell: bash
@@ -88,7 +91,7 @@ jobs:
 
       - name: Build CrossDesk
         run: |
-          xmake f --target_minver=${MACOSX_DEPLOYMENT_TARGET} --CROSSDESK_VERSION=${VERSION_NUM} --USE_CUDA=false -vyD
+          xmake f --target_minver=${MACOSX_DEPLOYMENT_TARGET} --CROSSDESK_VERSION=${VERSION_NUM} --USE_CUDA=false --mxxflags="-Werror=unguarded-availability-new" --cxxflags="-Werror=unguarded-availability-new" -vyD
           xmake b -vy crossdesk
 
       - name: Package
@@ -103,11 +106,26 @@ jobs:
           APP_PATH="$(find "${VERIFY_DIR}/expanded" -type d -name 'CrossDesk.app' -print -quit)"
           test -n "${APP_PATH}"
           bash ./apps/desktop/scripts/macos/verify_app.sh "${APP_PATH}" "${{ matrix.binary_arch }}" "${EXPECTED_MACOS_SDK}"
+          # Every bundled binary must load on macOS 13, not only the main one.
+          checked=0
+          while IFS= read -r -d '' macho; do
+            file -b "$macho" | grep 'Mach-O' >/dev/null || continue
+            minos="$(otool -l "$macho" | awk '$1 == "cmd" { v = ($2 == "LC_VERSION_MIN_MACOSX") } !m && ($1 == "minos" || (v && $1 == "version")) { m = $2 } END { print m }')"
+            echo "minos=${minos:-unknown} ${macho#"$APP_PATH"/}"
+            major="${minos%%.*}"
+            if [[ -z "$major" || "$major" -gt 13 || ( "$major" -eq 13 && "$minos" != "13.0" ) ]]; then
+              echo "::error::${macho#"$APP_PATH"/} requires macOS ${minos:-unknown}"
+              exit 1
+            fi
+            checked=$((checked + 1))
+          done < <(find "$APP_PATH" -type f -print0)
+          test "$checked" -ge 2
+          cp "$PACKAGE_FILE" "${GITHUB_WORKSPACE}/crossdesk-macos13-${{ matrix.arch }}-${VERSION_NUM}.pkg"
 
       - name: Upload installer
         uses: actions/upload-artifact@v6
         with:
-          name: crossdesk-custom-macos-${{ matrix.arch }}-${{ env.VERSION_NUM }}
-          path: crossdesk-macos-${{ matrix.arch }}-${{ env.VERSION_NUM }}.pkg
+          name: crossdesk-custom-macos13-${{ matrix.arch }}-${{ env.VERSION_NUM }}
+          path: crossdesk-macos13-${{ matrix.arch }}-${{ env.VERSION_NUM }}.pkg
           if-no-files-found: error
           retention-days: 30
