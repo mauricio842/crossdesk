@@ -1,10 +1,10 @@
 # CrossDesk 文档导航
 
-[项目首页](../README_ZH.md) · [English user guide](USER_GUIDE_EN.md)
+[项目首页](../README.md) · [English user guide](USER_GUIDE.md)
 
 ## 第一次使用
 
-1. [下载并选择客户端](../README_ZH.md#download)。
+1. [下载并选择客户端](../README.md#download)。
 2. [安装与授予系统权限](USER_GUIDE.md#installation)。
 3. [通过设备 ID 连接](USER_GUIDE.md#quick-start)，或在局域网中 [IP 直连](USER_GUIDE.md#lan-direct)。
 4. 连接不成功时查看 [常见问题](FAQ.md)。
@@ -33,7 +33,7 @@
 
 | 主题 | 文档 |
 | --- | --- |
-| 桌面构建、打包与签名 | [中文](BUILD.md) · [English](BUILD_EN.md) · [Linux 构建镜像](../docker/linux-build/README.md) |
+| 桌面构建、打包与签名 | [English](BUILD.md) · [Linux 构建镜像](../docker/linux-build/README.md) |
 | GUI 分层、状态与代码归属 | [GUI 架构](gui-architecture.md) |
 | ID / IP 寻址、认证与会话生命周期 | [连接架构](connection-architecture.md) |
 | 桌面墙订阅与带宽接口 | [预览和传输协议](deskhub.md#传输实现与接口) |

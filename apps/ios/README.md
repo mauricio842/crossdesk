@@ -1,10 +1,10 @@
 # CrossDesk Mobile (native iOS)
 
-[App Store](https://apps.apple.com/app/id6828859211) · [User guide](../../docs/USER_GUIDE_EN.md#ios) · [Build and signing](#build) · [Licenses](#third-party-licenses)
+[App Store](https://apps.apple.com/app/id6828859211) · [User guide](../../docs/USER_GUIDE.md#ios) · [Build and signing](#build) · [Licenses](#third-party-licenses)
 
 The native iPhone and iPad app controls remote computers. Install from the App Store or build and sign a copy with the steps below.
 
-On the home screen, enter the computer’s nine-digit device ID and connection password. For a reachable LAN host, paste the address shown in its direct IP mode and use its separate direct IP password. Allow Local Network access when prompted. During a session, choose **Native touch** in the floating menu to send finger gestures to a host that supports touch input. See [direct IP connections](../../docs/USER_GUIDE_EN.md#lan-direct) and [mobile input modes](../../docs/USER_GUIDE_EN.md#mobile-input).
+On the home screen, enter the computer’s nine-digit device ID and connection password. For a reachable LAN host, paste the address shown in its direct IP mode and use its separate direct IP password. Allow Local Network access when prompted. During a session, choose **Native touch** in the floating menu to send finger gestures to a host that supports touch input. See [direct IP connections](../../docs/USER_GUIDE.md#lan-direct) and [mobile input modes](../../docs/USER_GUIDE.md#mobile-input).
 
 This target is a native MiniRTC controller. It uses the same WebSocket
 signaling, libnice ICE, SRTP/RTP and data-stream protocol as the desktop app.

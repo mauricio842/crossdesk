@@ -1,37 +1,37 @@
-# 自托管服务器
+# Self-hosting
 
-[返回 README](../README_ZH.md) · [English](SELF_HOSTING_EN.md)
+[Back to README](../README.md)
 
-CrossDesk 的信令服务与 TURN 中继由独立的 [CrossDesk Server](https://github.com/kunkundi/crossdesk-server) 项目维护。本页说明部署入口与当前客户端的配置方法；服务端文件请使用同一 Release 中的配套版本。
+Signaling and TURN deployment are maintained in [CrossDesk Server](https://github.com/kunkundi/crossdesk-server). Use matching server configuration files from the same release. This guide focuses on deployment entry points and the current client UI.
 
-使用公共服务时无需自行部署。需要让设备接入自己的服务器时，再按本页操作。升级到要求设备身份认证的新版客户端前，请先更新服务端，再让两端使用同一服务器地址和端口。
+Using the public CrossDesk service does not require deploying a server. Continue here if you want both devices to use your own service. Update the server before upgrading to clients that require device identity authentication, then configure both ends with the same server address and port.
 
-## 1. 部署服务端
+## 1. Deploy the server
 
-以下步骤面向已安装 Docker Engine 和 Compose 插件的 Linux 服务器；先确认 `docker compose version` 可用。当前 Compose 使用主机网络，分别运行信令服务和 Coturn。
+These steps target a Linux server with Docker Engine and the Compose plugin installed. Confirm that `docker compose version` works. The current Compose deployment uses host networking and runs signaling and Coturn separately.
 
-按 [服务端部署文档](https://github.com/kunkundi/crossdesk-server#运行服务)，从其 [Releases](https://github.com/kunkundi/crossdesk-server/releases) 下载 `compose.yaml` 和 `env.example`，放到同一目录。在该目录执行：
+Follow the [server deployment guide](https://github.com/kunkundi/crossdesk-server#运行服务). Download `compose.yaml` and `env.example` from its [Releases](https://github.com/kunkundi/crossdesk-server/releases) into one directory and run there:
 
 ```bash
 cp env.example .env
 ```
 
-用文本编辑器修改 `.env`，至少核对以下内容，填写完成后再启动。完整参数以配套的环境文件为准，也可参考服务端仓库的 [环境变量示例](https://github.com/kunkundi/crossdesk-server/blob/admin-dashboard/.env.example)。
+Edit `.env` in a text editor and complete these values before starting the services. The repository also provides an [environment example](https://github.com/kunkundi/crossdesk-server/blob/admin-dashboard/.env.example).
 
-| 配置 | 填写内容 |
+| Variable | Value |
 | --- | --- |
-| `CROSSDESK_IMAGE` | 与下载的配置匹配的固定发布 tag |
-| `EXTERNAL_IP` / `INTERNAL_IP` | 服务器真实公网 / 内网 IP；不要直接使用示例地址 |
-| `CROSSDESK_SERVER_PORT` | 信令端口，例如 `9099` |
-| `COTURN_PORT` | 中继端口，例如 `3478` |
-| `MIN_PORT` / `MAX_PORT` | TURN 媒体端口范围 |
-| `COTURN_AUTH_SECRET` | 信令服务与 Coturn 的共享密钥；不填入客户端 |
-| `COTURN_STATELESS_NONCE_SECRET` | 独立生成、持久保存的 nonce 密钥 |
-| `CROSSDESK_DATA_DIR` / `CROSSDESK_LOG_DIR` | 数据、证书和日志的持久化位置 |
+| `CROSSDESK_IMAGE` | A fixed release tag matching the configuration |
+| `EXTERNAL_IP` / `INTERNAL_IP` | Your actual public / private server IPs |
+| `CROSSDESK_SERVER_PORT` | Signaling port, e.g. `9099` |
+| `COTURN_PORT` | Relay port, e.g. `3478` |
+| `MIN_PORT` / `MAX_PORT` | TURN media port range |
+| `COTURN_AUTH_SECRET` | Secret shared by signaling and Coturn; never enter it in clients |
+| `COTURN_STATELESS_NONCE_SECRET` | A separately generated, persistent nonce secret |
+| `CROSSDESK_DATA_DIR` / `CROSSDESK_LOG_DIR` | Persistent data, certificate, and log locations |
 
-两个密钥分别用 `openssl rand -hex 32` 生成。防火墙及云安全组需允许信令端口 TCP、中继端口 TCP/UDP，以及所选媒体端口范围 UDP。容器挂载和网络配置见 [官方 Compose 文件](https://github.com/kunkundi/crossdesk-server/blob/admin-dashboard/compose.yaml)。
+Generate each secret separately with `openssl rand -hex 32`. Allow signaling TCP, relay TCP/UDP, and the selected media UDP range through the firewall and cloud security group. Mounts and networking are defined in the [official Compose file](https://github.com/kunkundi/crossdesk-server/blob/admin-dashboard/compose.yaml).
 
-保存配置后，校验并启动：
+After saving the configuration, validate it and start the services:
 
 ```bash
 sudo docker compose config -q
@@ -40,64 +40,62 @@ sudo docker compose up -d
 sudo docker compose ps
 ```
 
-## 2. 配置桌面客户端
+## 2. Configure desktop clients
 
-使用自签证书时，先按 [证书信任步骤](#3-配置信任证书) 在两端导入根证书，再检查连接状态。
+For a self-signed deployment, complete the [certificate trust steps](#3-trust-the-tls-certificate) on both clients before checking their connection status.
 
-1. 断开现有会话，点击主窗口右上角 **☰ → 设置**。
-2. 在设置列表中向下滚动，点击 **自托管配置** 一行的 **编辑** 按钮。
-3. 填写 **服务器地址**、**信令服务端口**，点击“确认”。地址支持主机名或 IP（如 `my-server.example.com`），也支持带路径的信令地址（如 `my-server.example.com/signal-path`）或 `https://` / `wss://` URL。URL 内明确填写的端口优先；否则使用单独填写的信令服务端口。所有连接均使用 WSS，带路径的地址需要反向代理将该路径转发到信令 WebSocket 服务，普通网页地址不能直接用于信令连接。
-4. 回到设置窗口，打开 **自托管配置** 右侧开关，再点击“保存”。
-5. 在控制端和被控端执行相同配置。等待两端都显示“已连接服务器”，再使用被控端当前显示的 ID 发起连接。
-
-地址与端口在最后确认设置时一起保存；格式无效或保存失败时会保留输入并显示错误。
+1. Disconnect existing sessions and open **☰ → Settings**.
+2. Scroll down and click **Edit** in the **Self-Hosted Config** row.
+3. Enter **Server Address** and **Signal Service Port**, then confirm. The address accepts a hostname or IP (such as `my-server.example.com`), a signaling path (such as `my-server.example.com/signal-path`), or an `https://` / `wss://` URL. An explicit URL port takes precedence; otherwise the separate signaling port is used. Connections always use WSS. Paths must be routed to the signaling WebSocket service by your reverse proxy; an ordinary web page is not a signaling endpoint.
+4. Enable the switch beside **Self-Hosted Config**, then click **Save** in the parent settings window.
+5. Configure both the controller and host this way. Once both report a server connection, connect using the host's currently displayed ID.
 
 <p align="center">
-  <img src="images/desktop-self-hosted-zh.png" width="720" alt="当前 Slint 客户端自托管设置：服务器地址与信令端口" />
+  <img src="images/desktop-self-hosted-en.png" width="720" alt="Current Slint self-hosting dialog for server address and signaling port" />
 </p>
 
-切换服务器后请重新核对本机 ID；设备身份与服务端相关，旧服务上的 ID 不应直接套用。
+Recheck the device ID after changing servers. Device identities belong to their server; do not assume an old ID carries over.
 
-## 3. 配置信任证书
+## 3. Trust the TLS certificate
 
-客户端通过 TLS 连接信令服务。证书必须覆盖填写的域名 / IP，且被客户端系统信任。使用受信任 CA 签发的证书时按服务端说明配置证书链；使用自签证书时，需要信任自己部署的根证书。
+The signaling certificate must cover the configured hostname/IP and be trusted by the client OS. For a public CA certificate, configure the server's certificate chain as instructed by the server project. For a self-signed deployment, trust the root certificate belonging to your own server.
 
-默认的证书生成脚本只将 `EXTERNAL_IP` 写入证书的地址范围，客户端应填写该 IP。改用域名需要配置包含该域名的证书。升级镜像或修改 `.env` 中的 IP 后，启动脚本仍会复用已有证书。如果 iOS 拒绝旧版脚本签发的 3650 天服务器证书，请按服务端指南换证并在设备上信任新根证书。[服务端换证步骤](https://github.com/kunkundi/crossdesk-server/blob/HEAD/docs/DEPLOYMENT.md#certificate-rotation)
+The default certificate generator includes only `EXTERNAL_IP` in the certificate's subject alternative name. Use that IP in the client, or supply a certificate covering your custom domain. The startup script reuses existing certificates across image upgrades and IP changes in `.env`. If iOS rejects a 3650-day server certificate from the old generator, replace it and trust the new root on each device. [Server certificate replacement steps](https://github.com/kunkundi/crossdesk-server/blob/HEAD/docs/DEPLOYMENT_EN.md#certificate-rotation)
 
-默认证书文件位于服务端数据目录下的 `certs/`。将自己服务器的 `api.crossdesk.cn_root.crt` 下载到客户端机器，再执行对应平台命令；不要导入来源不明的根证书。
+Default certificates are stored in the data directory's `certs/` folder. Copy your server's `api.crossdesk.cn_root.crt` to the client and run the relevant command. Do not trust a root certificate from an unknown source.
 
-**Windows（管理员 PowerShell）：**
+**Windows — administrator PowerShell:**
 
 ```powershell
 certutil -addstore "Root" "C:\path\to\api.crossdesk.cn_root.crt"
 ```
 
-**Ubuntu / Debian：**
+**Ubuntu / Debian:**
 
 ```bash
 sudo cp /path/to/api.crossdesk.cn_root.crt /usr/local/share/ca-certificates/
 sudo update-ca-certificates
 ```
 
-**macOS：**
+**macOS:**
 
 ```bash
 sudo security add-trusted-cert -d -r trustRoot \
   -k /Library/Keychains/System.keychain /path/to/api.crossdesk.cn_root.crt
 ```
 
-完成后重新打开客户端。自签证书并不等于没有加密，但根证书信任和主机名校验必须正确配置。
+Reopen the client afterwards. Self-signed certificates still support encryption; correct root trust and hostname verification are required.
 
-## 4. Web 与 iOS
+## 4. Web and iOS
 
-- **Web：** 按 [Web 客户端项目](https://github.com/kunkundi/crossdesk-web-client) 配置自己的信令连接。浏览器必须信任该服务的证书；不要通过关闭 TLS 校验解决证书错误。
-- **iOS：** 在“设置 → 服务器”填写信令服务器、信令端口与 STUN/TURN 端口，然后点击“应用”。手动安装根证书描述文件后，在系统的“设置 → 通用 → 关于本机 → 证书信任设置”中为该根证书启用完全信任。
+- **Web:** configure your signaling endpoint following the [Web Client project](https://github.com/kunkundi/crossdesk-web-client). The browser must trust its certificate; do not disable TLS verification to work around certificate errors.
+- **iOS:** enter the signaling host, signaling port, and STUN/TURN port under **Settings → Server**, then apply. After manually installing the root certificate profile, open **Settings → General → About → Certificate Trust Settings** on the device and enable full trust for that root.
 
-## 排查顺序
+## Troubleshooting order
 
-- **未连接服务器 / TLS 错误：** 先检查地址、信令端口、证书有效期、证书主机名及根证书信任。
-- **已连服务器但设备离线：** 确认两端连接同一服务、被控端仍在运行，并重新复制当前 ID。
-- **P2P 连接失败：** 默认已允许中继回退；可开启“强制中继连接”排查直连问题。检查 Coturn 状态、TURN 端口和媒体端口范围，并核对客户端与服务端版本兼容性。
-- **配置修改未生效：** 在配置目录重新执行 `sudo docker compose up -d`；单纯重启容器不会应用修改过的环境变量。
+- **Server disconnected / TLS error:** check the host, signaling port, certificate dates, certificate hostname, and root trust.
+- **Server connected, device offline:** confirm both clients use the same server, keep the host running, and copy its current ID again.
+- **P2P failed:** check the relay setting, Coturn status, relay/media ports, and compatibility between client and server versions.
+- **Environment changes ignored:** run `sudo docker compose up -d` from the configuration directory. Restarting existing containers alone does not apply changed environment variables.
 
-日志、备份和迁移操作请参考 [服务端维护说明](https://github.com/kunkundi/crossdesk-server)。
+See the [server maintenance documentation](https://github.com/kunkundi/crossdesk-server) for logs, backups, and migration.
