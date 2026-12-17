@@ -2,7 +2,7 @@
 
 TechBench's build of [CrossDesk](https://github.com/kunkundi/crossdesk), an open-source remote desktop for Windows, macOS and Linux. This fork connects to TechBench's own server instead of the public CrossDesk service and adds TechBench's remote support features: a support chat, access requests, support passwords managed from the TechBench dashboard, signed Windows updates and TechBench branding.
 
-This build connects to TechBench's own server instead of the public CrossDesk service. Licensed under GPL-3.0-only, like the upstream project.
+Licensed under GPL-3.0-only, like the upstream project.
 
 [What TechBench changed](#techbench-changes) · [Builds](#builds) · [Branches](#branches) · [Updating from upstream](#upstream) · [Documentation](#documentation) · [Source code requests](#source)
 
