@@ -2,13 +2,7 @@
 
 TechBench's build of [CrossDesk](https://github.com/kunkundi/crossdesk), an open-source remote desktop for Windows, macOS and Linux. This fork connects to TechBench's own server instead of the public CrossDesk service and adds TechBench's remote support features: a support chat, access requests, support passwords managed from the TechBench dashboard, signed Windows updates and TechBench branding.
 
-| | |
-| --- | --- |
-| Default server | `api.techbench.net:9099` (publicly trusted certificate, so no extra certificate is installed) |
-| Admin dashboard | https://cd.techbench.net/admin (TechBench staff only) |
-| Main branch | `custom`, based on upstream `mcp` |
-| Server | Separate private repository (CrossDesk Server, TechBench edition) |
-| License | [GPL-3.0-only](LICENSE), like the upstream project |
+This build connects to TechBench's own server instead of the public CrossDesk service. Licensed under GPL-3.0-only, like the upstream project.
 
 [What TechBench changed](#techbench-changes) · [Builds](#builds) · [Branches](#branches) · [Updating from upstream](#upstream) · [Documentation](#documentation) · [Source code requests](#source)
 
@@ -33,7 +27,7 @@ Changes to upstream files are marked `custom`; larger features live in their own
 
 ### Updates
 
-- **Windows auto-update** from `https://cd.techbench.net/updates/`. Each release is signed with TechBench's Ed25519 key; the client checks the signature and the SHA-256 before installing, and the Windows service installs it without asking for administrator rights. macOS and Linux are updated by hand.
+- **Windows auto-update** from TechBench's update server. Each release is signed with TechBench's Ed25519 key; the client checks the signature and the SHA-256 before installing, and the Windows service installs it without asking for administrator rights. macOS and Linux are updated by hand.
 
 ### Look and quality
 
